@@ -1,0 +1,38 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.core.config import get_settings
+
+settings = get_settings()
+
+app = FastAPI(
+    title=settings.app_name,
+    description="Enterprise Knowledge, AI Assistant and Workflow Automation Platform",
+    version="0.1.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/", tags=["Root"])
+async def root():
+    return {
+        "message": "Welcome to NexusAI API",
+        "status": "running",
+    }
+
+
+@app.get(f"{settings.api_v1_prefix}/health", tags=["Health"])
+async def health_check():
+    return {
+        "status": "healthy",
+        "service": "nexusai-api",
+        "environment": settings.app_env,
+        "version": "0.1.0",
+    }
