@@ -6,6 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_name: str = "NexusAI API"
     app_env: str = "development"
+    database_url: str = "postgresql+psycopg://nexusai:nexusai_dev@localhost:5432/nexusai"
     api_v1_prefix: str = "/api/v1"
 
     cors_origins: list[str] = [
