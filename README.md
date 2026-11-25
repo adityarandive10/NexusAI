@@ -281,18 +281,31 @@ Planned capabilities include:
 
 Security is a foundational part of NexusAI rather than an afterthought.
 
-Planned security capabilities include:
+The backend now has a provider-agnostic OIDC/JWT authentication foundation.
+No identity provider is selected. Protected endpoints require an issuer,
+audience, and JWKS URI configured together; until configured, they fail closed.
+`GET /api/v1/auth/me` returns the provisioned internal user for a valid bearer
+token. External identities resolve only by issuer and subject. Users must be
+provisioned and identities linked by a trusted administrative process; matching
+email addresses never link accounts automatically.
 
-1. Authentication through an OIDC-compatible identity provider.
-2. Organization and workspace-level authorization.
-3. Role-Based Access Control (RBAC).
-4. PostgreSQL Row-Level Security.
-5. Tenant-aware database relationships.
-6. Secure document access.
-7. Audit logging.
-8. Controlled AI tool execution.
-9. Human approval for sensitive operations.
-10. Protection against prompt injection and untrusted document instructions.
+Organization and workspace authorization dependencies check active
+memberships and the existing role values (`owner`, `admin`, `member` and
+`admin`, `editor`, `viewer`). They must be added to protected business routes
+as those routes are introduced. Database Row-Level Security, provider-specific
+login/callback flows, and account provisioning remain future work.
+
+Configure OIDC settings in `apps/api/.env` using the placeholders documented
+in `apps/api/.env.example`. Tokens and signing keys are never logged.
+
+Further planned security capabilities include:
+
+1. PostgreSQL Row-Level Security.
+2. Secure document access.
+3. Audit logging.
+4. Controlled AI tool execution.
+5. Human approval for sensitive operations.
+6. Protection against prompt injection and untrusted document instructions.
 
 ---
 

@@ -2,12 +2,14 @@
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKeyConstraint,
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -55,6 +57,12 @@ class WorkspaceMembership(Base):
     )
     role: Mapped[str] = mapped_column(
         String(20), default="viewer", nullable=False
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean(),
+        default=True,
+        server_default=text("true"),
+        nullable=False,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
