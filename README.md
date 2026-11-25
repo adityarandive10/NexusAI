@@ -378,15 +378,22 @@ cd NexusAI
 
 ### Development Setup
 
-The local development environment will use Docker Compose to orchestrate:
+The current Docker Compose setup provides:
 
-- Next.js frontend.
-- FastAPI application.
-- Background worker.
 - PostgreSQL with pgvector.
 - MinIO for S3-compatible local object storage.
 
-**Note:** Complete installation and execution instructions will be added as the initial application components are implemented.
+The web app, API, and worker are not part of Compose yet and must be run
+separately. Start the local data services with:
+
+```bash
+docker compose up -d
+```
+
+Compose binds service ports to localhost and uses development-only defaults.
+Optional overrides can be set in a root `.env` based on `.env.example`. The API
+database URL example is in `apps/api/.env.example`; do not overwrite an
+existing local `.env` when configuring either file.
 
 ---
 

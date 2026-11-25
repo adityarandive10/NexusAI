@@ -23,9 +23,9 @@ _To be completed._
 - [x] Verify Git.
 - [x] Install VS Code extensions.
 - [x] Create temporary Next.js scaffold.
-- [ ] Integrate Next.js into the main frontend.
-- [ ] Initialize FastAPI.
-- [ ] Configure Python virtual environment.
+- [x] Integrate Next.js into the main frontend.
+- [x] Initialize FastAPI.
+- [x] Configure Python virtual environment.
 - [ ] Configure PostgreSQL and Docker.
 
 ## 4. Errors and Debugging
@@ -42,6 +42,10 @@ _To be completed._
 - Reliability:
 - Maintainability:
 - Deployment:
+
+Compose files for PostgreSQL/pgvector and MinIO are prepared, but PostgreSQL
+and Docker runtime setup remains pending. See the Day 3 notes for current
+database, migration, and runtime verification status.
 
 ## 7. Interview Questions
 1. What is Next.js?
