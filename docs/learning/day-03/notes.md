@@ -32,7 +32,8 @@
 - Migration configuration created.
 - Migration environment connected to Base.metadata.
 - Offline and online migration execution configured.
-- Initial migration not yet generated or applied.
+- Initial migration authored for all six models and rendered offline; it has
+  not been generated against or applied to a live PostgreSQL database.
 
 ## Implemented Models
 1. User
@@ -56,7 +57,8 @@
 - Six models registered successfully.
 - Two composite workspace tenant foreign keys verified.
 - Four metadata tests passed.
-- Alembic history and heads commands executed successfully.
+- Alembic history, heads, and offline SQL generation executed successfully.
+- Docker Compose configuration parsed successfully; runtime remains unavailable.
 
 ## Issues and Debugging
 - Windows Application Control blocked the Psycopg binary DLL.
@@ -73,11 +75,12 @@
 - Named tenant-aware foreign keys.
 - Role and uniqueness constraints.
 - Migration scaffolding.
+- Initial schema migration and offline DDL review.
 - Unit tests for metadata.
 
 ### Pending
 - PostgreSQL runtime connection.
-- Initial migration generation and application.
+- Initial migration application.
 - PostgreSQL Row-Level Security policies.
 - Cross-tenant access security tests.
 - Database integration tests.
@@ -86,8 +89,12 @@
 - Migration rollback and recovery testing.
 
 ## Important Limitation
-No live PostgreSQL migration or database operation has been verified yet.
-Metadata tests do not prove that PostgreSQL constraints or RLS policies work at runtime.
+The PostgreSQL listener was reachable on localhost, but Psycopg could not load
+its binary driver because Windows Application Control blocked the DLL. No live
+database connection, migration, or schema operation has been verified.
+Docker Desktop's daemon was unavailable, so the Compose services were not
+started. Metadata tests and offline migration SQL do not prove PostgreSQL
+constraints or RLS policies work at runtime.
 
 ## Next Day
 - PostgreSQL and pgvector runtime setup.
