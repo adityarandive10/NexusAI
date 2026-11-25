@@ -1,7 +1,24 @@
 from functools import lru_cache
+from urllib.parse import urlsplit
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+OIDC_ALLOWED_ALGORITHMS = frozenset(
+    {
+        "EdDSA",
+        "ES256",
+        "ES384",
+        "ES512",
+        "PS256",
+        "PS384",
+        "PS512",
+        "RS256",
+        "RS384",
+        "RS512",
+    }
+)
+LOCAL_OIDC_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 class Settings(BaseSettings):
@@ -9,6 +26,14 @@ class Settings(BaseSettings):
     app_env: str = "development"
     database_url: str = "postgresql+psycopg://nexusai:nexusai_dev@localhost:5432/nexusai"
     api_v1_prefix: str = "/api/v1"
+    oidc_issuer: str | None = Field(default=None, min_length=1)
+    oidc_audience: str | None = Field(default=None, min_length=1)
+    oidc_jwks_uri: str | None = Field(default=None, min_length=1)
+    oidc_allowed_algorithms: list[str] = Field(default_factory=lambda: ["RS256"])
+    oidc_jwks_timeout_seconds: float = Field(default=5, gt=0, le=30)
+    oidc_jwks_cache_ttl_seconds: int = Field(default=300, gt=0, le=3600)
+    oidc_jwks_refresh_cooldown_seconds: int = Field(default=5, ge=0, le=60)
+    oidc_clock_skew_seconds: int = Field(default=30, ge=0, le=120)
 
     cors_origins: list[str] = [
         "http://localhost:3000",
@@ -24,6 +49,46 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore",
     )
+
+    @field_validator("oidc_issuer", "oidc_jwks_uri")
+    @classmethod
+    def validate_oidc_https_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+
+        parsed = urlsplit(value)
+        if (
+            not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            raise ValueError("OIDC URLs must include a host and no user credentials")
+        if parsed.query or parsed.fragment:
+            raise ValueError("OIDC URLs must not include query strings or fragments")
+        if parsed.scheme != "https" and not (
+            parsed.scheme == "http" and parsed.hostname in LOCAL_OIDC_HOSTS
+        ):
+            raise ValueError("OIDC URLs must use HTTPS except for loopback hosts")
+        return value
+
+    @field_validator("oidc_allowed_algorithms")
+    @classmethod
+    def validate_oidc_algorithms(cls, value: list[str]) -> list[str]:
+        if not value or len(value) != len(set(value)):
+            raise ValueError("OIDC algorithms must be a non-empty unique list")
+        unsupported = set(value) - OIDC_ALLOWED_ALGORITHMS
+        if unsupported:
+            raise ValueError("OIDC algorithms contain unsupported values")
+        return value
+
+    @model_validator(mode="after")
+    def validate_oidc_configuration(self) -> "Settings":
+        oidc_values = (self.oidc_issuer, self.oidc_audience, self.oidc_jwks_uri)
+        if any(oidc_values) and not all(oidc_values):
+            raise ValueError(
+                "OIDC issuer, audience, and JWKS URI must be configured together"
+            )
+        return self
 
 
 @lru_cache
