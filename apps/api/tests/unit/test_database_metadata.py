@@ -1,4 +1,4 @@
-﻿from app import models  # noqa: F401
+from app import models  # noqa: F401
 from app.db.base import Base
 
 
@@ -18,10 +18,7 @@ def test_all_identity_tables_are_registered():
 def test_workspace_membership_has_tenant_composite_foreign_keys():
     table = Base.metadata.tables["workspace_memberships"]
 
-    constraint_names = {
-        constraint.name
-        for constraint in table.foreign_key_constraints
-    }
+    constraint_names = {constraint.name for constraint in table.foreign_key_constraints}
 
     assert "fk_workspace_memberships_workspace_tenant" in constraint_names
     assert "fk_workspace_memberships_membership_tenant" in constraint_names

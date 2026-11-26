@@ -55,16 +55,14 @@ def require_workspace_roles(*allowed_roles: str):
             .join(
                 Membership,
                 and_(
-                    Membership.organization_id
-                    == WorkspaceMembership.organization_id,
+                    Membership.organization_id == WorkspaceMembership.organization_id,
                     Membership.id == WorkspaceMembership.membership_id,
                 ),
             )
             .join(
                 Workspace,
                 and_(
-                    Workspace.organization_id
-                    == WorkspaceMembership.organization_id,
+                    Workspace.organization_id == WorkspaceMembership.organization_id,
                     Workspace.id == WorkspaceMembership.workspace_id,
                 ),
             )

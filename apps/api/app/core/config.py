@@ -24,7 +24,9 @@ LOCAL_OIDC_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 class Settings(BaseSettings):
     app_name: str = "NexusAI API"
     app_env: str = "development"
-    database_url: str = "postgresql+psycopg://nexusai:nexusai_dev@localhost:5432/nexusai"
+    database_url: str = (
+        "postgresql+psycopg://nexusai:nexusai_dev@localhost:5432/nexusai"
+    )
     api_v1_prefix: str = "/api/v1"
     oidc_issuer: str | None = Field(default=None, min_length=1)
     oidc_audience: str | None = Field(default=None, min_length=1)
@@ -49,6 +51,8 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore",
     )
+    storage_backend: str = "local"
+    storage_local_dir: str = "storage_data"
 
     @field_validator("oidc_issuer", "oidc_jwks_uri")
     @classmethod

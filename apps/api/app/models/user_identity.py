@@ -1,4 +1,4 @@
-﻿import uuid
+import uuid
 from datetime import datetime
 
 from sqlalchemy import (
@@ -21,7 +21,8 @@ class UserIdentity(Base):
 
     __table_args__ = (
         UniqueConstraint(
-            "issuer", "subject",
+            "issuer",
+            "subject",
             name="uq_user_identities_issuer_subject",
         ),
     )

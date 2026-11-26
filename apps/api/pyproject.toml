@@ -7,6 +7,7 @@ dependencies = [
     "email-validator>=2.3.0",
     "fastapi>=0.162.4",
     "openai>=3.49.0",
+    "procrastinate[alembic]>=3.12,<4",
     "psycopg[binary]>=3.3.8",
     "pydantic-settings>=2.16.2",
     "pyjwt[crypto]>=2.15.1,<3",

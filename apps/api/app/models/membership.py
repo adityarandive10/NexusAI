@@ -1,4 +1,4 @@
-﻿import uuid
+import uuid
 from datetime import datetime
 
 from sqlalchemy import (
@@ -20,11 +20,13 @@ class Membership(Base):
 
     __table_args__ = (
         UniqueConstraint(
-            "organization_id", "user_id",
+            "organization_id",
+            "user_id",
             name="uq_memberships_organization_user",
         ),
         UniqueConstraint(
-            "organization_id", "id",
+            "organization_id",
+            "id",
             name="uq_memberships_organization_id",
         ),
         CheckConstraint(
@@ -46,9 +48,7 @@ class Membership(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
     )
-    role: Mapped[str] = mapped_column(
-        String(20), default="member", nullable=False
-    )
+    role: Mapped[str] = mapped_column(String(20), default="member", nullable=False)
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

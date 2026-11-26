@@ -62,9 +62,7 @@ async def health_check():
 
 @app.get(f"{settings.api_v1_prefix}/health/live", tags=["Health"])
 async def liveness_check():
-    return {
-        "status": "alive"
-    }
+    return {"status": "alive"}
 
 
 @app.get(f"{settings.api_v1_prefix}/health/ready", tags=["Health"])
