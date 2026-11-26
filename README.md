@@ -407,6 +407,8 @@ Compose binds service ports to localhost and uses development-only defaults.
 Optional overrides can be set in a root `.env` based on `.env.example`. The API
 database URL example is in `apps/api/.env.example`; do not overwrite an
 existing local `.env` when configuring either file.
+See [apps/api/README.md](apps/api/README.md) for backend background-job setup
+and worker commands.
 
 ---
 

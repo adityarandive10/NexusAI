@@ -1,4 +1,4 @@
-﻿import uuid
+import uuid
 from datetime import datetime
 
 from sqlalchemy import (
@@ -19,11 +19,13 @@ class Workspace(Base):
 
     __table_args__ = (
         UniqueConstraint(
-            "organization_id", "slug",
+            "organization_id",
+            "slug",
             name="uq_workspaces_organization_slug",
         ),
         UniqueConstraint(
-            "organization_id", "id",
+            "organization_id",
+            "id",
             name="uq_workspaces_organization_id",
         ),
     )

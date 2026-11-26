@@ -26,9 +26,7 @@ class OIDCVerifier:
     def verify(self, token: str) -> VerifiedIdentity:
         settings = self._settings
         if not (
-            settings.oidc_issuer
-            and settings.oidc_audience
-            and settings.oidc_jwks_uri
+            settings.oidc_issuer and settings.oidc_audience and settings.oidc_jwks_uri
         ):
             raise AuthenticationConfigurationError(
                 "OIDC authentication is not fully configured"

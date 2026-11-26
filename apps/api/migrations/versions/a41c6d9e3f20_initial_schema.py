@@ -88,9 +88,7 @@ def upgrade() -> None:
     op.create_table(
         "memberships",
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column(
-            "organization_id", postgresql.UUID(as_uuid=True), nullable=False
-        ),
+        sa.Column("organization_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("user_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("role", sa.String(length=20), nullable=False),
         sa.Column("is_active", sa.Boolean(), nullable=False),
@@ -131,9 +129,7 @@ def upgrade() -> None:
     op.create_table(
         "workspaces",
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column(
-            "organization_id", postgresql.UUID(as_uuid=True), nullable=False
-        ),
+        sa.Column("organization_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("name", sa.String(length=150), nullable=False),
         sa.Column("slug", sa.String(length=100), nullable=False),
         sa.Column("description", sa.String(length=500), nullable=True),
@@ -171,13 +167,9 @@ def upgrade() -> None:
     op.create_table(
         "workspace_memberships",
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column(
-            "organization_id", postgresql.UUID(as_uuid=True), nullable=False
-        ),
+        sa.Column("organization_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("workspace_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column(
-            "membership_id", postgresql.UUID(as_uuid=True), nullable=False
-        ),
+        sa.Column("membership_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("role", sa.String(length=20), nullable=False),
         sa.Column(
             "created_at",
@@ -187,9 +179,7 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint(
             "role IN ('admin', 'editor', 'viewer')",
-            name=op.f(
-                "ck_workspace_memberships_valid_workspace_membership_role"
-            ),
+            name=op.f("ck_workspace_memberships_valid_workspace_membership_role"),
         ),
         sa.ForeignKeyConstraint(
             ["organization_id", "membership_id"],

@@ -148,9 +148,7 @@ def test_jwks_refresh_supports_signing_key_rotation():
         public_exponent=65537,
         key_size=2048,
     )
-    MutableJwksHandler.keys = [
-        public_jwk(first_private_key.public_key(), "first-key")
-    ]
+    MutableJwksHandler.keys = [public_jwk(first_private_key.public_key(), "first-key")]
     server = ThreadingHTTPServer(("127.0.0.1", 0), MutableJwksHandler)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -271,9 +269,7 @@ def test_unconfigured_oidc_fails_closed():
 def test_jwks_connection_failure_is_distinguished_from_invalid_token():
     verifier = OIDCVerifier(
         oidc_settings(),
-        jwks_client=StaticJwksClient(
-            error=PyJWKClientConnectionError("unavailable")
-        ),
+        jwks_client=StaticJwksClient(error=PyJWKClientConnectionError("unavailable")),
     )
 
     with pytest.raises(IdentityProviderUnavailableError):
@@ -336,9 +332,7 @@ def test_resolves_internal_user_by_issuer_and_subject(monkeypatch):
     monkeypatch.setattr(
         dependencies,
         "get_oidc_verifier",
-        lambda: StaticVerifier(
-            result=VerifiedIdentity(issuer=ISSUER, subject=SUBJECT)
-        ),
+        lambda: StaticVerifier(result=VerifiedIdentity(issuer=ISSUER, subject=SUBJECT)),
     )
 
     principal = get_current_user(bearer_credentials(), session)
@@ -357,9 +351,7 @@ def test_rejects_unknown_or_inactive_internal_users(monkeypatch, user):
     monkeypatch.setattr(
         dependencies,
         "get_oidc_verifier",
-        lambda: StaticVerifier(
-            result=VerifiedIdentity(issuer=ISSUER, subject=SUBJECT)
-        ),
+        lambda: StaticVerifier(result=VerifiedIdentity(issuer=ISSUER, subject=SUBJECT)),
     )
 
     with pytest.raises(HTTPException) as error:
