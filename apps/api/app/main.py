@@ -2,7 +2,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
+from app.core.exceptions import register_exception_handlers
+from app.core.logging import configure_logging
+from app.middleware.request_id import RequestIDMiddleware
+from app.middleware.request_logging import RequestLoggingMiddleware
 from app.modules.auth.router import router as auth_router
+
+configure_logging()
 
 settings = get_settings()
 
@@ -12,6 +18,14 @@ app = FastAPI(
     version="0.1.0",
 )
 
+# Centralized exception handling
+register_exception_handlers(app)
+
+# Request infrastructure
+app.add_middleware(RequestLoggingMiddleware)
+app.add_middleware(RequestIDMiddleware)
+
+# CORS configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -20,6 +34,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Routers
 app.include_router(auth_router, prefix=settings.api_v1_prefix)
 
 
