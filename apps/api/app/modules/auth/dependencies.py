@@ -14,7 +14,11 @@ from app.modules.auth.errors import (
     InvalidAccessTokenError,
 )
 from app.modules.auth.schemas import AuthenticatedUser
-from app.modules.auth.tokens import get_oidc_verifier
+from app.modules.auth.tokens import (
+    DEV_AUTH_PREFIX,
+    get_development_token_verifier,
+    get_oidc_verifier,
+)
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -34,7 +38,10 @@ def get_current_user(
         )
 
     try:
-        identity = get_oidc_verifier().verify(credentials.credentials)
+        if credentials.credentials.startswith(DEV_AUTH_PREFIX):
+            identity = get_development_token_verifier().verify(credentials.credentials)
+        else:
+            identity = get_oidc_verifier().verify(credentials.credentials)
     except AuthenticationConfigurationError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

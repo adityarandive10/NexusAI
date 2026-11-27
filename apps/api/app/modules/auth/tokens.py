@@ -13,6 +13,70 @@ from app.modules.auth.errors import (
 )
 from app.modules.auth.schemas import VerifiedIdentity
 
+DEV_AUTH_PREFIX = "nxa_dev."
+DEV_AUTH_ISSUER = "nexusai://development"
+DEV_AUTH_AUDIENCE = "nexusai-dev-api"
+DEV_AUTH_SUBJECT = "nexusai-development-user"
+
+
+class DevelopmentTokenVerifier:
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+
+    def verify(self, token: str) -> VerifiedIdentity:
+        settings = self._settings
+        if (
+            settings.app_env.lower() != "development"
+            or not settings.dev_auth_enabled
+            or settings.dev_auth_secret is None
+        ):
+            raise InvalidAccessTokenError(
+                "Development bearer authentication is disabled"
+            )
+
+        if not token.startswith(DEV_AUTH_PREFIX):
+            raise InvalidAccessTokenError("Development bearer token is invalid")
+
+        encoded = token[len(DEV_AUTH_PREFIX) :]
+        if not encoded or len(token) > 16_384:
+            raise InvalidAccessTokenError("Development bearer token is invalid")
+
+        try:
+            claims = jwt.decode(
+                encoded,
+                settings.dev_auth_secret.get_secret_value(),
+                algorithms=["HS256"],
+                audience=DEV_AUTH_AUDIENCE,
+                issuer=DEV_AUTH_ISSUER,
+                leeway=settings.oidc_clock_skew_seconds,
+                options={
+                    "require": ["exp", "iat", "nbf", "iss", "aud", "sub"],
+                    "verify_signature": True,
+                    "verify_exp": True,
+                    "verify_iat": True,
+                    "verify_nbf": True,
+                    "verify_iss": True,
+                    "verify_aud": True,
+                },
+            )
+        except PyJWTError as exc:
+            raise InvalidAccessTokenError(
+                "Development bearer token is invalid"
+            ) from exc
+
+        if claims.get("sub") != DEV_AUTH_SUBJECT:
+            raise InvalidAccessTokenError("Development bearer token is invalid")
+
+        return VerifiedIdentity(
+            issuer=DEV_AUTH_ISSUER,
+            subject=DEV_AUTH_SUBJECT,
+        )
+
+
+@lru_cache
+def get_development_token_verifier() -> DevelopmentTokenVerifier:
+    return DevelopmentTokenVerifier(get_settings())
+
 
 class OIDCVerifier:
     def __init__(

@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.document import Document
+from app.models.document_chunk import DocumentChunk
 from app.modules.documents.validation.validators import validate_upload
 from app.storage.factory import get_storage_provider
 from app.storage.keys import build_document_storage_key
@@ -159,3 +160,37 @@ def delete_document(
         raise
 
     return True
+
+
+def count_document_chunks(
+    db: Session,
+    *,
+    document_id: UUID,
+) -> int:
+    return (
+        db.scalar(
+            select(func.count(DocumentChunk.id)).where(
+                DocumentChunk.document_id == document_id
+            )
+        )
+        or 0
+    )
+
+
+def list_document_chunks(
+    db: Session,
+    *,
+    document_id: UUID,
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[DocumentChunk], int]:
+    filters = (DocumentChunk.document_id == document_id,)
+    total = db.scalar(select(func.count(DocumentChunk.id)).where(*filters)) or 0
+    chunks = db.scalars(
+        select(DocumentChunk)
+        .where(*filters)
+        .order_by(DocumentChunk.chunk_index.asc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return list(chunks), total

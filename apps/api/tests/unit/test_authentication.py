@@ -28,11 +28,28 @@ from app.modules.auth.errors import (
     InvalidAccessTokenError,
 )
 from app.modules.auth.schemas import VerifiedIdentity
-from app.modules.auth.tokens import OIDCVerifier
+from app.modules.auth.tokens import (
+    DEV_AUTH_AUDIENCE,
+    DEV_AUTH_ISSUER,
+    DEV_AUTH_PREFIX,
+    DEV_AUTH_SUBJECT,
+    DevelopmentTokenVerifier,
+    OIDCVerifier,
+)
 
 ISSUER = "https://issuer.example.com/"
 AUDIENCE = "nexusai-api"
 SUBJECT = "provider-subject-123"
+
+
+def development_settings(**overrides) -> Settings:
+    values = {
+        "app_env": "development",
+        "dev_auth_enabled": True,
+        "dev_auth_secret": "local-development-secret-that-is-at-least-32-chars",
+    }
+    values.update(overrides)
+    return Settings(_env_file=None, **values)
 
 
 @pytest.fixture(scope="module")
@@ -257,6 +274,71 @@ def test_rejects_malformed_and_oversized_tokens(rsa_keys):
         verifier.verify("not-a-jwt")
     with pytest.raises(InvalidAccessTokenError):
         verifier.verify("x" * 16_385)
+
+
+def test_development_token_verifier_accepts_only_configured_dev_claims():
+    settings = development_settings()
+    verifier = DevelopmentTokenVerifier(settings)
+    now = datetime.now(UTC)
+    token = jwt.encode(
+        {
+            "iss": DEV_AUTH_ISSUER,
+            "aud": DEV_AUTH_AUDIENCE,
+            "sub": DEV_AUTH_SUBJECT,
+            "iat": int(now.timestamp()),
+            "nbf": int(now.timestamp()),
+            "exp": int((now + timedelta(minutes=10)).timestamp()),
+        },
+        settings.dev_auth_secret.get_secret_value(),
+        algorithm="HS256",
+    )
+
+    identity = verifier.verify(DEV_AUTH_PREFIX + token)
+
+    assert identity == VerifiedIdentity(
+        issuer=DEV_AUTH_ISSUER,
+        subject=DEV_AUTH_SUBJECT,
+    )
+
+
+def test_development_auth_is_rejected_outside_development():
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            app_env="production",
+            dev_auth_enabled=True,
+            dev_auth_secret="local-development-secret-that-is-at-least-32-chars",
+        )
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        {"aud": "other-api"},
+        {"iss": "https://attacker.example/"},
+        {"sub": "other-subject"},
+    ],
+)
+def test_development_token_verifier_rejects_invalid_claims(claims):
+    settings = development_settings()
+    now = datetime.now(UTC)
+    base_claims = {
+        "iss": DEV_AUTH_ISSUER,
+        "aud": DEV_AUTH_AUDIENCE,
+        "sub": DEV_AUTH_SUBJECT,
+        "iat": int(now.timestamp()),
+        "nbf": int(now.timestamp()),
+        "exp": int((now + timedelta(minutes=10)).timestamp()),
+    }
+    base_claims.update(claims)
+    token = jwt.encode(
+        base_claims,
+        settings.dev_auth_secret.get_secret_value(),
+        algorithm="HS256",
+    )
+
+    with pytest.raises(InvalidAccessTokenError):
+        DevelopmentTokenVerifier(settings).verify(DEV_AUTH_PREFIX + token)
 
 
 def test_unconfigured_oidc_fails_closed():

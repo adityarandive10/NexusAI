@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import Link from "next/link";
 
 type IconName =
   | "grid"
@@ -172,53 +173,10 @@ const navigation = [
   { label: "Workflows", icon: "workflow" as IconName, href: "#workflows" },
 ];
 
-const documents = [
-  {
-    name: "Product Strategy 2026.pdf",
-    type: "PDF",
-    size: "2.4 MB",
-    status: "Completed",
-    date: "Today, 10:42 AM",
-    color: "pdf",
-    initials: "PDF",
-  },
-  {
-    name: "Engineering Handbook.docx",
-    type: "DOCX",
-    size: "1.8 MB",
-    status: "Completed",
-    date: "Today, 9:18 AM",
-    color: "doc",
-    initials: "DOC",
-  },
-  {
-    name: "Q3 Financial Report.pdf",
-    type: "PDF",
-    size: "4.1 MB",
-    status: "Processing",
-    date: "Yesterday",
-    color: "pdf",
-    initials: "PDF",
-  },
-  {
-    name: "Customer Research.txt",
-    type: "TXT",
-    size: "42 KB",
-    status: "Completed",
-    date: "Yesterday",
-    color: "txt",
-    initials: "TXT",
-  },
-];
-
 export default function Home() {
   const [activeNav, setActiveNav] = useState("Dashboard");
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-
-  const filteredDocuments = documents.filter((document) =>
-    document.name.toLowerCase().includes(searchQuery.toLowerCase()),
-  );
 
   return (
     <div className="nexus-app">
@@ -253,22 +211,31 @@ export default function Home() {
         <div className="nav-section-label">WORKSPACE</div>
 
         <nav className="sidebar-nav">
-          {navigation.map((item) => (
-            <button
-              key={item.label}
-              className={`nav-item ${activeNav === item.label ? "nav-active" : ""}`}
-              onClick={() => {
-                setActiveNav(item.label);
-                setMobileSidebarOpen(false);
-              }}
-            >
-              <Icon name={item.icon} size={18} />
-              <span>{item.label}</span>
-              {item.label === "Documents" && (
-                <span className="nav-count">12</span>
-              )}
-            </button>
-          ))}
+          {navigation.map((item) =>
+            item.label === "Documents" ? (
+              <Link
+                key={item.label}
+                href="/documents"
+                className={`nav-item ${activeNav === item.label ? "nav-active" : ""}`}
+                onClick={() => setMobileSidebarOpen(false)}
+              >
+                <Icon name={item.icon} size={18} />
+                <span>{item.label}</span>
+              </Link>
+            ) : (
+              <button
+                key={item.label}
+                className={`nav-item ${activeNav === item.label ? "nav-active" : ""}`}
+                onClick={() => {
+                  setActiveNav(item.label);
+                  setMobileSidebarOpen(false);
+                }}
+              >
+                <Icon name={item.icon} size={18} />
+                <span>{item.label}</span>
+              </button>
+            ),
+          )}
         </nav>
 
         <div className="nav-section-label nav-section-bottom">PREFERENCES</div>
@@ -358,17 +325,17 @@ export default function Home() {
               </p>
             </div>
 
-            <button className="primary-button">
+            <Link href="/documents" className="primary-button">
               <Icon name="plus" size={17} />
               New document
-            </button>
+            </Link>
           </div>
 
           <section className="stats-grid">
             <StatCard
               label="Total documents"
-              value="128"
-              change="+12 this week"
+              value="—"
+              change="Connect a workspace to view live totals"
               icon="file"
               accent="blue"
             />
@@ -409,6 +376,7 @@ export default function Home() {
                 title="Upload documents"
                 description="Add files to your knowledge base"
                 color="blue"
+                href="/documents"
               />
               <QuickAction
                 icon="chat"
@@ -432,9 +400,9 @@ export default function Home() {
                   <h2>Recent documents</h2>
                   <p>Your latest files and their processing status</p>
                 </div>
-                <button className="text-button">
+                <Link href="/documents" className="text-button">
                   View all <Icon name="arrow" size={14} />
-                </button>
+                </Link>
               </div>
 
               <div className="document-table">
@@ -445,48 +413,11 @@ export default function Home() {
                   <span />
                 </div>
 
-                {filteredDocuments.map((document) => (
-                  <div className="document-row" key={document.name}>
-                    <div className="document-info">
-                      <div className={`document-icon ${document.color}`}>
-                        {document.initials}
-                      </div>
-                      <div>
-                        <strong>{document.name}</strong>
-                        <span>{document.type} · {document.size}</span>
-                      </div>
-                    </div>
-
-                    <div>
-                      <span
-                        className={`status-badge ${
-                          document.status === "Completed"
-                            ? "status-completed"
-                            : "status-processing"
-                        }`}
-                      >
-                        {document.status === "Completed" ? (
-                          <Icon name="check" size={12} />
-                        ) : (
-                          <Icon name="clock" size={12} />
-                        )}
-                        {document.status}
-                      </span>
-                    </div>
-
-                    <span className="document-date">{document.date}</span>
-
-                    <button className="icon-button document-more" aria-label="Document options">
-                      <Icon name="more" size={17} />
-                    </button>
-                  </div>
-                ))}
-
-                {filteredDocuments.length === 0 && (
-                  <div className="empty-search">
-                    No documents found matching &quot;{searchQuery}&quot;
-                  </div>
-                )}
+                <div className="empty-search">
+                  Document data is loaded from your workspace.{" "}
+                  <Link href="/documents">Open Documents</Link> to connect and
+                  view your files.
+                </div>
               </div>
             </div>
 
@@ -499,39 +430,11 @@ export default function Home() {
               </div>
 
               <div className="activity-list">
-                <ActivityItem
-                  icon="upload"
-                  color="blue"
-                  title="Document uploaded"
-                  description="Product Strategy 2026.pdf"
-                  time="10 minutes ago"
-                />
-                <ActivityItem
-                  icon="chat"
-                  color="purple"
-                  title="AI conversation"
-                  description="Marketing strategy analysis"
-                  time="32 minutes ago"
-                />
-                <ActivityItem
-                  icon="check"
-                  color="green"
-                  title="Processing completed"
-                  description="Engineering Handbook.docx"
-                  time="1 hour ago"
-                />
-                <ActivityItem
-                  icon="workflow"
-                  color="orange"
-                  title="Workflow executed"
-                  description="Weekly report automation"
-                  time="3 hours ago"
-                />
+                <p className="empty-search">
+                  Recent activity will appear as workspace features are
+                  connected.
+                </p>
               </div>
-
-              <button className="activity-view-all">
-                View activity history <Icon name="arrow" size={14} />
-              </button>
             </div>
           </section>
 
@@ -593,14 +496,16 @@ function QuickAction({
   title,
   description,
   color,
+  href,
 }: {
   icon: IconName;
   title: string;
   description: string;
   color: string;
+  href?: string;
 }) {
-  return (
-    <button className="quick-action-card">
+  const content = (
+    <>
       <div className={`quick-action-icon ${color}`}>
         <Icon name={icon} size={19} />
       </div>
@@ -609,33 +514,20 @@ function QuickAction({
         <span>{description}</span>
       </div>
       <Icon name="arrow" size={16} />
-    </button>
+    </>
   );
-}
 
-function ActivityItem({
-  icon,
-  color,
-  title,
-  description,
-  time,
-}: {
-  icon: IconName;
-  color: string;
-  title: string;
-  description: string;
-  time: string;
-}) {
+  if (href) {
+    return (
+      <Link href={href} className="quick-action-card">
+        {content}
+      </Link>
+    );
+  }
+
   return (
-    <div className="activity-item">
-      <div className={`activity-icon ${color}`}>
-        <Icon name={icon} size={15} />
-      </div>
-      <div className="activity-content">
-        <strong>{title}</strong>
-        <span>{description}</span>
-        <small>{time}</small>
-      </div>
-    </div>
+    <button className="quick-action-card">
+      {content}
+    </button>
   );
 }
