@@ -21,7 +21,9 @@ def extract_document_text(file_extension: str, file_content: bytes) -> str:
             for cell in row.cells
         ]
 
-        text = "\n".join(part for part in (*paragraphs, *tables) if part)
+        text = "\n".join(
+            part for part in (*paragraphs, *tables) if part
+        )
 
     elif file_extension == ".pdf":
         reader = PdfReader(BytesIO(file_content), strict=False)
@@ -29,7 +31,9 @@ def extract_document_text(file_extension: str, file_content: bytes) -> str:
         if reader.is_encrypted:
             raise ValueError("Password-protected PDFs cannot be processed")
 
-        text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        text = "\n".join(
+            page.extract_text() or "" for page in reader.pages
+        )
 
     else:
         raise ValueError("Unsupported document format")
@@ -39,7 +43,8 @@ def extract_document_text(file_extension: str, file_content: bytes) -> str:
 
     # 2. Normalize spaces and tabs and clean each line
     normalized_text = "\n".join(
-        re.sub(r"[ \t]+", " ", line).strip() for line in text.splitlines()
+        re.sub(r"[ \t]+", " ", line).strip()
+        for line in text.splitlines()
     ).strip()
 
     # 3. Reduce excessive blank lines
