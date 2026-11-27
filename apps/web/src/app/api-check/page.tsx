@@ -1,13 +1,7 @@
 "use client";
 
 import { useState } from "react";
-
-type HealthResponse = {
-  status: string;
-  service: string;
-  environment: string;
-  version: string;
-};
+import { getApiHealth, HealthResponse } from "@/lib/api";
 
 export default function ApiCheckPage() {
   const [data, setData] = useState<HealthResponse | null>(null);
@@ -20,20 +14,7 @@ export default function ApiCheckPage() {
     setData(null);
 
     try {
-      const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
-
-      if (!baseUrl) {
-        throw new Error("Backend API URL is not configured.");
-      }
-
-      const response = await fetch(`${baseUrl}/api/v1/health`);
-
-      if (!response.ok) {
-        throw new Error(`HTTP error: ${response.status}`);
-      }
-
-      const result: HealthResponse = await response.json();
-      setData(result);
+      setData(await getApiHealth());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error");
     } finally {

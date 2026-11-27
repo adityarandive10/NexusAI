@@ -20,8 +20,24 @@ class DocumentResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     processed_at: datetime | None
+    chunk_count: int = 0
 
 
 class DocumentListResponse(BaseModel):
     items: list[DocumentResponse]
+    total: int
+
+
+class DocumentChunkResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    document_id: UUID
+    chunk_index: int
+    content: str
+    created_at: datetime
+
+
+class DocumentChunkListResponse(BaseModel):
+    items: list[DocumentChunkResponse]
     total: int

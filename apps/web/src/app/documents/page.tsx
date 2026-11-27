@@ -3,12 +3,20 @@
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import {
   deleteDocument,
+  DocumentChunk,
+  getDocumentChunks,
   getDocuments,
   uploadDocument,
   Document,
 } from "@/lib/documents";
 import {
+  ApiError,
+  getCurrentUser,
+  getDevelopmentConfig,
+} from "@/lib/api";
+import {
   clearDevConfig,
+  developmentConnectionEnabled,
   getDevConfig,
   saveDevConfig,
   DevConfig,
@@ -32,7 +40,7 @@ function formatDate(value: string): string {
 
 function statusStyle(status: string): string {
   switch (status.toLowerCase()) {
-    case "processed":
+    case "completed":
       return "bg-green-100 text-green-700";
     case "processing":
       return "bg-blue-100 text-blue-700";
@@ -48,7 +56,7 @@ function statusStyle(status: string): string {
 }
 
 function getFileIcon(extension: string): string {
-  switch (extension.toLowerCase()) {
+  switch (extension.replace(/^\./, "").toLowerCase()) {
     case "pdf":
       return "PDF";
     case "docx":
@@ -74,17 +82,34 @@ export default function DocumentsPage() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [showConfig, setShowConfig] = useState(true);
+  const [previewDocument, setPreviewDocument] = useState<Document | null>(null);
+  const [previewChunks, setPreviewChunks] = useState<DocumentChunk[]>([]);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState("");
+
+  function displayError(err: unknown): string {
+    if (err instanceof ApiError) {
+      return err.requestId
+        ? `${err.message} (Request ID: ${err.requestId})`
+        : err.message;
+    }
+
+    return err instanceof Error ? err.message : "The request failed.";
+  }
 
   async function loadDocuments(
     currentConfig: DevConfig = config,
     currentPage: number = page,
-  ) {
+  ): Promise<boolean> {
     if (!currentConfig.workspaceId || !currentConfig.accessToken) {
       setError("Enter your workspace ID and access token first.");
-      return;
+      setConfigured(false);
+      return false;
     }
 
     setLoading(true);
@@ -101,55 +126,166 @@ export default function DocumentsPage() {
       setDocuments(result.items);
       setTotal(result.total);
       setConfigured(true);
+      return true;
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Failed to load documents.",
-      );
+      setConfigured(false);
+      setError(displayError(err));
+      return false;
     } finally {
       setLoading(false);
     }
   }
 
-  // Restore development configuration from sessionStorage.
+  async function connectConfiguration(
+    currentConfig: DevConfig,
+    persist: boolean,
+  ): Promise<void> {
+    setLoading(true);
+    setError("");
+    setSuccess("");
+
+    try {
+      await getCurrentUser(currentConfig.accessToken);
+      const result = await getDocuments(
+        currentConfig.workspaceId,
+        currentConfig.accessToken,
+        PAGE_SIZE,
+        0,
+      );
+
+      if (persist) {
+        saveDevConfig(currentConfig);
+        setSuccess("Connected. Configuration is saved for this browser session.");
+      }
+
+      setConfig(currentConfig);
+      setDocuments(result.items);
+      setTotal(result.total);
+      setPage(0);
+      setConfigured(true);
+      setShowConfig(false);
+    } catch (err) {
+      setConfigured(false);
+      setShowConfig(true);
+      setError(displayError(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
+    if (!developmentConnectionEnabled) return;
+
     const stored = getDevConfig();
 
     if (stored.workspaceId && stored.accessToken) {
-      /* eslint-disable react-hooks/set-state-in-effect */
-      setConfig(stored);
-      setConfigured(true);
-      setShowConfig(false);
-      /* eslint-enable react-hooks/set-state-in-effect */
-
-      void loadDocuments(stored, 0);
+      void Promise.resolve().then(() => {
+        setConfig(stored);
+        void connectConfiguration(stored, false);
+      });
     }
-    // This effect intentionally runs once to restore the saved session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function handleSaveConfig() {
+  useEffect(() => {
+    if (
+      !configured ||
+      !documents.some((document) =>
+        ["uploaded", "queued", "processing"].includes(
+          document.status.toLowerCase(),
+        ),
+      )
+    ) {
+      return;
+    }
+
+    const intervalId = window.setInterval(() => {
+      void getDocuments(
+        config.workspaceId,
+        config.accessToken,
+        PAGE_SIZE,
+        page * PAGE_SIZE,
+      )
+        .then((result) => {
+          setDocuments(result.items);
+          setTotal(result.total);
+        })
+        .catch((err) => {
+          console.error("Document status refresh failed", err);
+        });
+    }, 5000);
+
+    return () => window.clearInterval(intervalId);
+  }, [configured, config, documents, page]);
+
+  async function handlePreviewChunks(document: Document) {
+    setPreviewDocument(document);
+    setPreviewChunks([]);
+    setPreviewError("");
+    setPreviewLoading(true);
+
+    try {
+      const result = await getDocumentChunks(
+        config.workspaceId,
+        document.id,
+        config.accessToken,
+      );
+      setPreviewChunks(result.items);
+    } catch (err) {
+      setPreviewError(displayError(err));
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
+
+  async function handleSaveConfig() {
+    if (!developmentConnectionEnabled) {
+      setError("Development connection is disabled outside development.");
+      return;
+    }
+
     if (!config.workspaceId.trim() || !config.accessToken.trim()) {
       setError("Both workspace ID and access token are required.");
       return;
     }
 
+    const workspaceId = config.workspaceId.trim();
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        workspaceId,
+      )
+    ) {
+      setError("Enter a valid workspace UUID.");
+      return;
+    }
+
     const cleaned: DevConfig = {
-      workspaceId: config.workspaceId.trim(),
+      workspaceId,
       accessToken: config.accessToken.trim(),
     };
 
-    saveDevConfig(cleaned);
+    await connectConfiguration(cleaned, true);
+  }
 
-    setConfig(cleaned);
-    setConfigured(true);
-    setShowConfig(false);
-    setPage(0);
-    setSuccess("Development configuration saved for this session.");
+  async function handleLoadDevelopmentConfig() {
+    setLoading(true);
     setError("");
+    setSuccess("");
 
-    void loadDocuments(cleaned, 0);
+    try {
+      const result = await getDevelopmentConfig();
+      const cleaned: DevConfig = {
+        workspaceId: result.workspace_uuid,
+        accessToken: result.access_token,
+      };
+      setConfig(cleaned);
+      await connectConfiguration(cleaned, true);
+    } catch (err) {
+      setConfigured(false);
+      setError(displayError(err));
+    } finally {
+      setLoading(false);
+    }
   }
 
   function handleClearConfig() {
@@ -165,6 +301,8 @@ export default function DocumentsPage() {
     setDocuments([]);
     setTotal(0);
     setPage(0);
+    setSelectedFile(null);
+    setUploadProgress(0);
     setError("");
     setSuccess("Configuration cleared.");
   }
@@ -173,9 +311,13 @@ export default function DocumentsPage() {
     const file = event.target.files?.[0];
 
     if (!file) return;
+    setSelectedFile(file);
+    setError("");
+    setSuccess("");
 
     if (!configured) {
       setError("Configure your workspace and token first.");
+      setSelectedFile(null);
       event.target.value = "";
       return;
     }
@@ -188,37 +330,44 @@ export default function DocumentsPage() {
 
     if (!allowedExtensions.includes(extension)) {
       setError("Only PDF, DOCX, and TXT files are supported.");
+      setSelectedFile(null);
+      event.target.value = "";
+      return;
+    }
+
+    if (file.size === 0) {
+      setError("The selected file is empty.");
+      setSelectedFile(null);
       event.target.value = "";
       return;
     }
 
     if (file.size > 10 * 1024 * 1024) {
       setError("File size must not exceed 10 MB.");
+      setSelectedFile(null);
       event.target.value = "";
       return;
     }
 
     setUploading(true);
-    setError("");
-    setSuccess("");
+    setUploadProgress(0);
 
     try {
       await uploadDocument(
         config.workspaceId,
         config.accessToken,
         file,
+        setUploadProgress,
       );
 
-      setSuccess(`"${file.name}" uploaded successfully.`);
+      setSuccess(
+        `"${file.name}" was stored. Its processing status is shown in the list.`,
+      );
       setPage(0);
 
       await loadDocuments(config, 0);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Upload failed.",
-      );
+      setError(displayError(err));
     } finally {
       setUploading(false);
       event.target.value = "";
@@ -253,11 +402,7 @@ export default function DocumentsPage() {
 
       await loadDocuments(config, nextPage);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Delete failed.",
-      );
+      setError(displayError(err));
     }
   }
 
@@ -301,6 +446,14 @@ export default function DocumentsPage() {
 
           <div className="flex flex-wrap gap-3">
             <button
+              onClick={handleLoadDevelopmentConfig}
+              disabled={loading}
+              className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-medium text-blue-700 hover:bg-blue-100"
+            >
+              {loading ? "Preparing..." : "Use local development connection"}
+            </button>
+
+            <button
               onClick={() => void loadDocuments(config, page)}
               disabled={loading || !configured}
               className="rounded-lg border bg-white px-4 py-2.5 text-sm font-medium hover:bg-gray-100 disabled:opacity-50"
@@ -342,132 +495,244 @@ export default function DocumentsPage() {
           </div>
         )}
 
+        {previewDocument && (
+          <section
+            className="rounded-2xl border bg-white shadow-sm"
+            aria-live="polite"
+          >
+            <div className="flex items-center justify-between border-b p-5">
+              <div>
+                <h2 className="font-semibold">Document chunks</h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  {previewDocument.original_filename}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewDocument(null)}
+                className="text-sm font-medium text-blue-600"
+              >
+                Close
+              </button>
+            </div>
+
+            {previewLoading ? (
+              <div className="p-8 text-center text-sm text-gray-500">
+                Loading chunks...
+              </div>
+            ) : previewError ? (
+              <div className="p-5 text-sm text-red-700">{previewError}</div>
+            ) : previewChunks.length === 0 ? (
+              <div className="p-8 text-center text-sm text-gray-500">
+                This document has no processed chunks.
+              </div>
+            ) : (
+              <div className="max-h-[420px] space-y-3 overflow-y-auto p-5">
+                {previewChunks.map((chunk) => (
+                  <article
+                    key={chunk.id}
+                    className="rounded-xl border bg-gray-50 p-4"
+                  >
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                      Chunk {chunk.chunk_index + 1}
+                    </p>
+                    <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-gray-700">
+                      {chunk.content}
+                    </p>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
         {/* Development Configuration */}
-        <section className="rounded-2xl border bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b p-5">
-            <div>
-              <h2 className="font-semibold">Development Connection</h2>
+        {developmentConnectionEnabled ? (
+          <section className="rounded-2xl border bg-white shadow-sm">
+            <div className="flex items-center justify-between border-b p-5">
+              <div>
+                <h2 className="font-semibold">Development Connection</h2>
 
-              <p className="mt-1 text-sm text-gray-500">
-                Configure API access for document testing.
-              </p>
+                <p className="mt-1 text-sm text-gray-500">
+                  Configure API access for document testing.
+                </p>
+              </div>
+
+              <button
+                onClick={() => {
+                  if (!showConfig) {
+                    setConfigured(false);
+                    setSuccess("");
+                  }
+                  setShowConfig(!showConfig);
+                }}
+                disabled={loading}
+                className="text-sm font-medium text-blue-600"
+              >
+                {showConfig ? "Hide" : "Configure"}
+              </button>
             </div>
 
-            <button
-              onClick={() => setShowConfig((previous) => !previous)}
-              className="text-sm font-medium text-blue-600"
-            >
-              {showConfig ? "Hide" : "Configure"}
-            </button>
-          </div>
+            {showConfig && (
+              <div className="space-y-4 p-5">
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium">
+                    Workspace UUID
+                  </label>
 
-          {showConfig && (
-            <div className="space-y-4 p-5">
-              <div>
-                <label className="mb-1.5 block text-sm font-medium">
-                  Workspace UUID
-                </label>
+                  <input
+                    type="text"
+                    value={config.workspaceId}
+                    disabled={loading}
+                    onChange={(event) => {
+                      setConfig((previous) => ({
+                        ...previous,
+                        workspaceId: event.target.value,
+                      }));
+                      setConfigured(false);
+                      setSuccess("");
+                    }}
+                    placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                    autoComplete="off"
+                    className="w-full rounded-lg border px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  />
+                </div>
 
-                <input
-                  value={config.workspaceId}
-                  onChange={(event) =>
-                    setConfig((previous) => ({
-                      ...previous,
-                      workspaceId: event.target.value,
-                    }))
-                  }
-                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                  className="w-full rounded-lg border px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium">
+                    Access Token
+                  </label>
+
+                  <input
+                    type="password"
+                    value={config.accessToken}
+                    disabled={loading}
+                    onChange={(event) => {
+                      setConfig((previous) => ({
+                        ...previous,
+                        accessToken: event.target.value,
+                      }));
+                      setConfigured(false);
+                      setSuccess("");
+                    }}
+                    placeholder="Paste your development Bearer token"
+                    autoComplete="off"
+                    className="w-full rounded-lg border px-3 py-2.5 font-mono text-xs outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    onClick={handleSaveConfig}
+                    disabled={loading}
+                    className="rounded-lg bg-gray-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-gray-800"
+                  >
+                    {loading ? "Connecting..." : "Save & Connect"}
+                  </button>
+
+                  <button
+                    onClick={handleClearConfig}
+                    disabled={loading}
+                    className="rounded-lg border px-4 py-2.5 text-sm font-medium hover:bg-gray-50"
+                  >
+                    Clear configuration
+                  </button>
+                </div>
+
+                <p className="text-xs text-amber-700">
+                  Development only: the token is stored in sessionStorage only
+                  after the backend validates it and the workspace. Never use
+                  this token-storage approach for production authentication.
+                </p>
+              </div>
+            )}
+
+            {!showConfig && configured && (
+              <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+                <div className="flex items-center gap-2 text-sm">
+                  <span className="h-2.5 w-2.5 rounded-full bg-green-500" />
+
+                  <span className="font-medium">Connected</span>
+
+                  <span className="text-gray-500">
+                    Workspace: {config.workspaceId}
+                  </span>
+                </div>
+
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => {
+                      setShowConfig(true);
+                      setConfigured(false);
+                      setSuccess("");
+                    }}
+                    className="text-sm text-blue-600 hover:underline"
+                  >
+                    Edit configuration
+                  </button>
+
+                  <button
+                    onClick={handleClearConfig}
+                    className="text-sm text-red-600 hover:underline"
+                  >
+                    Disconnect
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        ) : (
+          <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+            The development token connection is disabled in production.
+            Production login is not yet connected to this page.
+          </section>
+        )}
+
+        {selectedFile && (
+          <section className="rounded-xl border bg-white p-4 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="min-w-0 truncate font-medium">
+                {selectedFile.name}
+              </span>
+              <span className="text-gray-500">
+                {uploading
+                  ? `Uploading ${uploadProgress}%`
+                  : formatBytes(selectedFile.size)}
+              </span>
+            </div>
+            {uploading && (
+              <div
+                className="mt-3 h-2 overflow-hidden rounded-full bg-gray-100"
+                role="progressbar"
+                aria-label="Upload progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={uploadProgress}
+              >
+                <div
+                  className="h-full rounded-full bg-blue-600 transition-all"
+                  style={{ width: `${uploadProgress}%` }}
                 />
               </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-medium">
-                  Access Token
-                </label>
-
-                <textarea
-                  value={config.accessToken}
-                  onChange={(event) =>
-                    setConfig((previous) => ({
-                      ...previous,
-                      accessToken: event.target.value,
-                    }))
-                  }
-                  rows={3}
-                  placeholder="Paste your development Bearer token"
-                  className="w-full resize-y rounded-lg border px-3 py-2.5 font-mono text-xs outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                />
-              </div>
-
-              <div className="flex flex-wrap gap-3">
-                <button
-                  onClick={handleSaveConfig}
-                  className="rounded-lg bg-gray-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-gray-800"
-                >
-                  Save & Connect
-                </button>
-
-                <button
-                  onClick={handleClearConfig}
-                  className="rounded-lg border px-4 py-2.5 text-sm font-medium hover:bg-gray-50"
-                >
-                  Clear configuration
-                </button>
-              </div>
-
-              <p className="text-xs text-amber-700">
-                Development only: the token is stored in sessionStorage
-                and disappears when the browser session ends. Never use
-                this token-storage approach for production authentication.
-              </p>
-            </div>
-          )}
-
-          {!showConfig && configured && (
-            <div className="flex flex-wrap items-center justify-between gap-3 p-5">
-              <div className="flex items-center gap-2 text-sm">
-                <span className="h-2.5 w-2.5 rounded-full bg-green-500" />
-
-                <span className="font-medium">Configured</span>
-
-                <span className="text-gray-500">
-                  Workspace: {config.workspaceId}
-                </span>
-              </div>
-
-              <div className="flex gap-3">
-                <button
-                  onClick={() => setShowConfig(true)}
-                  className="text-sm text-blue-600 hover:underline"
-                >
-                  Edit configuration
-                </button>
-
-                <button
-                  onClick={handleClearConfig}
-                  className="text-sm text-red-600 hover:underline"
-                >
-                  Disconnect
-                </button>
-              </div>
-            </div>
-          )}
-        </section>
+            )}
+          </section>
+        )}
 
         {/* Statistics */}
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="rounded-2xl border bg-white p-5 shadow-sm">
             <p className="text-sm text-gray-500">Total Documents</p>
 
-            <p className="mt-2 text-3xl font-bold">{total}</p>
+            <p className="mt-2 text-3xl font-bold">
+              {configured ? total : "—"}
+            </p>
           </div>
 
           <div className="rounded-2xl border bg-white p-5 shadow-sm">
             <p className="text-sm text-gray-500">Current Page</p>
 
             <p className="mt-2 text-3xl font-bold">
-              {configured ? page + 1 : 0}
+              {configured ? page + 1 : "—"}
             </p>
           </div>
 
@@ -487,7 +752,9 @@ export default function DocumentsPage() {
               <h2 className="text-lg font-semibold">All Documents</h2>
 
               <p className="mt-1 text-sm text-gray-500">
-                {total} document{total === 1 ? "" : "s"} in this workspace
+                {configured
+                  ? `${total} document${total === 1 ? "" : "s"} in this workspace`
+                  : "Connect a workspace to view its documents"}
               </p>
             </div>
 
@@ -579,13 +846,22 @@ export default function DocumentsPage() {
                               </p>
 
                               <p className="mt-1 text-xs text-gray-500">
-                                {document.file_extension.toUpperCase()} ·{" "}
+                                {document.file_extension
+                                  .replace(/^\./, "")
+                                  .toUpperCase()}{" "}
+                                ·{" "}
                                 {document.content_type}
                               </p>
 
                               {document.processing_error && (
                                 <p className="mt-1 text-xs text-red-600">
                                   {document.processing_error}
+                                </p>
+                              )}
+                              {document.status.toLowerCase() === "completed" && (
+                                <p className="mt-1 text-xs text-gray-500">
+                                  {document.chunk_count ?? 0} chunk
+                                  {document.chunk_count === 1 ? "" : "s"}
                                 </p>
                               )}
                             </div>
@@ -602,6 +878,14 @@ export default function DocumentsPage() {
                               document.status,
                             )}`}
                           >
+                            {["uploaded", "queued", "processing"].includes(
+                              document.status.toLowerCase(),
+                            ) && (
+                              <span
+                                className="mr-1.5 inline-block h-2 w-2 animate-pulse rounded-full bg-current"
+                                aria-hidden="true"
+                              />
+                            )}
                             {document.status}
                           </span>
                         </td>
@@ -611,6 +895,16 @@ export default function DocumentsPage() {
                         </td>
 
                         <td className="px-5 py-4 text-right">
+                          {document.status.toLowerCase() === "completed" &&
+                            document.chunk_count > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => void handlePreviewChunks(document)}
+                                className="mr-2 rounded-lg px-3 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50"
+                              >
+                                View chunks
+                              </button>
+                            )}
                           <button
                             onClick={() => void handleDelete(document)}
                             className="rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50"

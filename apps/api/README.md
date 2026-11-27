@@ -1,5 +1,71 @@
 # NexusAI API background jobs
 
+## Automatic local setup
+
+From the repository root, run:
+
+```powershell
+pnpm setup:dev
+```
+
+The setup script uses Docker PostgreSQL on port `5433` when port `5432` is
+already occupied. It creates a local `.env`, generates a development-only
+authentication secret, applies migrations, creates the development user,
+organization, workspace and membership, and prints the real workspace UUID and
+24-hour development token. Docker Desktop or Docker Engine must be installed
+and running.
+
+The Documents page also provides **Use local development connection**, which
+calls `/api/v1/auth/development/config` to create or retrieve the same local
+resources and connect automatically. That endpoint exists only when
+`APP_ENV=development` and `DEV_AUTH_ENABLED=true`.
+
+## Run the API locally
+
+From the repository root, install the Python environment and start the local
+PostgreSQL service:
+
+```powershell
+docker compose up -d postgres
+Set-Location apps/api
+uv sync --all-groups
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+uv run alembic upgrade heads
+uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Keep the API running in that terminal. In a second terminal, start the web app:
+
+```powershell
+Set-Location apps/web
+if (!(Test-Path .env.local)) { Copy-Item .env.example .env.local }
+pnpm dev
+```
+
+The web API client uses `NEXT_PUBLIC_API_URL` (default
+`http://localhost:8000`). Set `CORS_ORIGINS` in `apps/api/.env` to the exact
+origin serving the web app if it is not `http://localhost:3000` or
+`http://127.0.0.1:3000`.
+
+Protected API routes require a provisioned user and a valid OIDC bearer token.
+Configure `OIDC_ISSUER`, `OIDC_AUDIENCE`, and `OIDC_JWKS_URI` together as
+described in `apps/api/.env.example`; the Development Connection form does not
+create a development authentication bypass. The local browser session saves a
+token only after both `/api/v1/auth/me` and the selected workspace's document
+list authorize successfully.
+
+To process uploaded documents, run migrations including the Procrastinate
+schema and start a worker in another `apps/api` terminal:
+
+```powershell
+uv run alembic upgrade heads
+uv run python -m app.jobs.worker
+```
+
+Documents are stored under `storage_data` by default. The worker extracts text
+from PDF, DOCX, and UTF-8 TXT files and persists the extracted text. Vector
+embeddings and a retrieval index are not yet implemented in this repository.
+
 ## What background jobs do
 
 Some work takes too long to do during an API request. The API should save a
@@ -129,8 +195,9 @@ Database-backed queue integration tests, if added later, require PostgreSQL
 with the migrations applied. The current unit tests do not verify a live
 PostgreSQL connection or production deployment behavior.
 
-## Future document processing
+## Future RAG processing
 
-Document extraction, cleaning, chunking, embedding generation, vector writes,
-and indexing should become separate tasks or workflow stages later. This task
-only establishes the queue, worker, and enqueueing foundation.
+The worker extracts text from supported uploads and stores it with the document
+record. Chunking, embedding generation, vector writes, and retrieval indexing
+are not implemented yet; document `completed` currently means text extraction
+finished, not that the file is searchable by the AI assistant.

@@ -20,15 +20,19 @@ from app.modules.auth.authorization import require_workspace_roles
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.schemas import AuthenticatedUser
 from app.modules.documents.schemas import (
+    DocumentChunkListResponse,
     DocumentListResponse,
     DocumentResponse,
 )
 from app.modules.documents.service import (
+    count_document_chunks,
     delete_document,
     get_document,
+    list_document_chunks,
     list_documents,
     upload_document,
 )
+from app.modules.documents.validation.extension import UnsupportedFileTypeError
 from app.modules.documents.validation.policy import MAX_UPLOAD_SIZE_BYTES
 
 logger = logging.getLogger("nexusai.documents")
@@ -75,7 +79,7 @@ async def upload_document_endpoint(
 
     if len(content) > MAX_UPLOAD_SIZE_BYTES:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail="File exceeds the maximum upload size",
         )
 
@@ -85,22 +89,32 @@ async def upload_document_endpoint(
             detail="Filename is required",
         )
 
-    document = upload_document(
-        db,
-        organization_id=workspace_membership.organization_id,
-        workspace_id=workspace_id,
-        uploaded_by=current_user.id,
-        filename=file.filename,
-        file_content=content,
-    )
+    try:
+        document = upload_document(
+            db,
+            organization_id=workspace_membership.organization_id,
+            workspace_id=workspace_id,
+            uploaded_by=current_user.id,
+            filename=file.filename,
+            file_content=content,
+        )
+    except UnsupportedFileTypeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=str(exc),
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+
+    document.status = "queued"
+    db.commit()
+    db.refresh(document)
 
     try:
         await enqueue_document_processing(str(document.id))
-
-        document.status = "queued"
-        db.commit()
-        db.refresh(document)
-
     except Exception:
         logger.exception(
             "Failed to enqueue document processing",
@@ -111,10 +125,16 @@ async def upload_document_endpoint(
         )
 
         db.rollback()
+        document.status = "failed"
+        document.processing_error = "Processing could not be scheduled."
+        db.commit()
 
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Document was uploaded but processing could not be queued",
+            detail=(
+                "The document is stored, but processing could not be queued. "
+                "Contact an administrator before retrying the upload."
+            ),
         ) from None
 
     return document
@@ -139,10 +159,18 @@ def list_documents_endpoint(
         offset=offset,
     )
 
-    return DocumentListResponse(
-        items=documents,
-        total=total,
-    )
+    items = [
+        DocumentResponse.model_validate(document).model_copy(
+            update={
+                "chunk_count": count_document_chunks(
+                    db,
+                    document_id=document.id,
+                )
+            }
+        )
+        for document in documents
+    ]
+    return DocumentListResponse(items=items, total=total)
 
 
 @router.get(
@@ -168,7 +196,47 @@ def get_document_endpoint(
             detail="Document not found",
         )
 
-    return document
+    return DocumentResponse.model_validate(document).model_copy(
+        update={
+            "chunk_count": count_document_chunks(
+                db,
+                document_id=document.id,
+            )
+        }
+    )
+
+
+@router.get(
+    "/{document_id}/chunks",
+    response_model=DocumentChunkListResponse,
+)
+def list_document_chunks_endpoint(
+    workspace_id: UUID,
+    document_id: UUID,
+    workspace_membership: WorkspaceViewer,
+    db: DatabaseSession,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> DocumentChunkListResponse:
+    document = get_document(
+        db,
+        organization_id=workspace_membership.organization_id,
+        workspace_id=workspace_id,
+        document_id=document_id,
+    )
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found",
+        )
+
+    chunks, total = list_document_chunks(
+        db,
+        document_id=document_id,
+        limit=limit,
+        offset=offset,
+    )
+    return DocumentChunkListResponse(items=chunks, total=total)
 
 
 @router.delete(

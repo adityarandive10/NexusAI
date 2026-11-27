@@ -1,4 +1,4 @@
-import { apiFetch } from "./api";
+import { apiFetch, apiUpload } from "./api";
 
 export type DocumentStatus = string;
 
@@ -16,6 +16,20 @@ export interface Document {
   created_at: string;
   updated_at: string;
   processed_at: string | null;
+  chunk_count: number;
+}
+
+export interface DocumentChunk {
+  id: string;
+  document_id: string;
+  chunk_index: number;
+  content: string;
+  created_at: string;
+}
+
+export interface DocumentChunkListResponse {
+  items: DocumentChunk[];
+  total: number;
 }
 
 export interface DocumentListResponse {
@@ -42,17 +56,13 @@ export async function uploadDocument(
   workspaceId: string,
   accessToken: string,
   file: File,
+  onProgress?: (progress: number) => void,
 ): Promise<Document> {
-  const formData = new FormData();
-  formData.append("file", file);
-
-  return apiFetch<Document>(
+  return apiUpload<Document>(
     `${DOCUMENTS_BASE}/${workspaceId}/documents`,
-    {
-      method: "POST",
-      body: formData,
-    },
+    file,
     accessToken,
+    onProgress,
   );
 }
 
@@ -78,6 +88,20 @@ export async function deleteDocument(
     {
       method: "DELETE",
     },
+    accessToken,
+  );
+}
+
+export async function getDocumentChunks(
+  workspaceId: string,
+  documentId: string,
+  accessToken: string,
+  limit = 50,
+  offset = 0,
+): Promise<DocumentChunkListResponse> {
+  return apiFetch<DocumentChunkListResponse>(
+    `${DOCUMENTS_BASE}/${workspaceId}/documents/${documentId}/chunks?limit=${limit}&offset=${offset}`,
+    {},
     accessToken,
   );
 }

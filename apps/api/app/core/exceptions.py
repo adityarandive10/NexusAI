@@ -52,6 +52,9 @@ def register_exception_handlers(app: FastAPI) -> None:
             409: "CONFLICT",
             422: "VALIDATION_ERROR",
             429: "RATE_LIMITED",
+            413: "FILE_TOO_LARGE",
+            415: "UNSUPPORTED_FILE_TYPE",
+            503: "SERVICE_UNAVAILABLE",
         }
 
         messages = {
@@ -62,15 +65,24 @@ def register_exception_handlers(app: FastAPI) -> None:
             409: "The request conflicts with the current resource state.",
             422: "The request contains invalid data.",
             429: "Too many requests. Please try again later.",
+            413: "The uploaded file exceeds the maximum allowed size.",
+            415: "This file type is not supported.",
+            503: "The service is temporarily unavailable.",
         }
+
+        message = messages.get(
+            exc.status_code,
+            "The request could not be completed.",
+        )
+        if isinstance(exc.detail, str) and (
+            exc.status_code < 500 or exc.status_code == 503
+        ):
+            message = exc.detail
 
         return create_error_response(
             status_code=exc.status_code,
             code=error_codes.get(exc.status_code, "HTTP_ERROR"),
-            message=messages.get(
-                exc.status_code,
-                "The request could not be completed.",
-            ),
+            message=message,
             request_id=get_request_id(request),
             headers=exc.headers,
         )

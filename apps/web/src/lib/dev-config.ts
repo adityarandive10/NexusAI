@@ -6,9 +6,11 @@ export type DevConfig = {
 };
 
 const STORAGE_KEY = "nexusai-dev-config";
+export const developmentConnectionEnabled =
+  process.env.NODE_ENV === "development";
 
 export function getDevConfig(): DevConfig {
-  if (typeof window === "undefined") {
+  if (typeof window === "undefined" || !developmentConnectionEnabled) {
     return { workspaceId: "", accessToken: "" };
   }
 
@@ -19,16 +21,36 @@ export function getDevConfig(): DevConfig {
       return { workspaceId: "", accessToken: "" };
     }
 
-    return JSON.parse(raw) as DevConfig;
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      !("workspaceId" in parsed) ||
+      !("accessToken" in parsed) ||
+      typeof parsed.workspaceId !== "string" ||
+      typeof parsed.accessToken !== "string"
+    ) {
+      return { workspaceId: "", accessToken: "" };
+    }
+
+    return {
+      workspaceId: parsed.workspaceId,
+      accessToken: parsed.accessToken,
+    };
   } catch {
     return { workspaceId: "", accessToken: "" };
   }
 }
 
 export function saveDevConfig(config: DevConfig): void {
+  if (!developmentConnectionEnabled) {
+    throw new Error("Development connection is disabled outside development.");
+  }
   sessionStorage.setItem(STORAGE_KEY, JSON.stringify(config));
 }
 
 export function clearDevConfig(): void {
-  sessionStorage.removeItem(STORAGE_KEY);
+  if (developmentConnectionEnabled && typeof window !== "undefined") {
+    sessionStorage.removeItem(STORAGE_KEY);
+  }
 }

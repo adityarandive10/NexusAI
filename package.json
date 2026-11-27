@@ -5,6 +5,9 @@
     "packageManager":  "pnpm@12.18.0",
     "scripts":  {
                     "dev:web":  "pnpm --filter web dev",
-                    "build:web":  "pnpm --filter web build"
+                    "build:web":  "pnpm --filter web build",
+                    "setup:dev": "powershell -ExecutionPolicy Bypass -File apps/api/scripts/setup-dev.ps1",
+                    "dev:api": "cd apps/api && uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000",
+                    "dev:worker": "cd apps/api && uv run python -m app.jobs.worker"
                 }
 }

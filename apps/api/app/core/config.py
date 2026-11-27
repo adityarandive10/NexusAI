@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     oidc_jwks_cache_ttl_seconds: int = Field(default=300, gt=0, le=3600)
     oidc_jwks_refresh_cooldown_seconds: int = Field(default=5, ge=0, le=60)
     oidc_clock_skew_seconds: int = Field(default=30, ge=0, le=120)
+    dev_auth_enabled: bool = False
+    dev_auth_secret: SecretStr | None = None
 
     cors_origins: list[str] = [
         "http://localhost:3000",
@@ -92,6 +94,17 @@ class Settings(BaseSettings):
             raise ValueError(
                 "OIDC issuer, audience, and JWKS URI must be configured together"
             )
+        if self.dev_auth_enabled:
+            if self.app_env.lower() != "development":
+                raise ValueError(
+                    "Development authentication cannot be enabled outside development"
+                )
+            if self.dev_auth_secret is None:
+                raise ValueError(
+                    "DEV_AUTH_SECRET is required when dev authentication is enabled"
+                )
+            if len(self.dev_auth_secret.get_secret_value()) < 32:
+                raise ValueError("DEV_AUTH_SECRET must contain at least 32 characters")
         return self
 
 
