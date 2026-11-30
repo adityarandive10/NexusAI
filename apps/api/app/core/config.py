@@ -19,13 +19,14 @@ OIDC_ALLOWED_ALGORITHMS = frozenset(
     }
 )
 LOCAL_OIDC_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+EMBEDDING_DIMENSIONS = 1536
 
 
 class Settings(BaseSettings):
     app_name: str = "NexusAI API"
     app_env: str = "development"
     database_url: str = (
-        "postgresql+psycopg://nexusai:nexusai_dev@localhost:5432/nexusai"
+        "postgresql+psycopg://nexusai:nexusai_dev@localhost:5433/nexusai"
     )
     api_v1_prefix: str = "/api/v1"
     oidc_issuer: str | None = Field(default=None, min_length=1)
@@ -46,6 +47,10 @@ class Settings(BaseSettings):
 
     openai_api_key: SecretStr | None = None
     openai_model: str = "gpt-4.1-mini"
+
+    embedding_provider: str = "openai"
+    embedding_model: str = "text-embedding-3-small"
+    embedding_dimensions: int = Field(default=EMBEDDING_DIMENSIONS, gt=0)
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -85,6 +90,17 @@ class Settings(BaseSettings):
         unsupported = set(value) - OIDC_ALLOWED_ALGORITHMS
         if unsupported:
             raise ValueError("OIDC algorithms contain unsupported values")
+        return value
+
+    @field_validator("embedding_dimensions")
+    @classmethod
+    def validate_embedding_dimensions(cls, value: int) -> int:
+        if value != EMBEDDING_DIMENSIONS:
+            raise ValueError(
+                "EMBEDDING_DIMENSIONS must match the database vector schema "
+                f"({EMBEDDING_DIMENSIONS}); changing it requires a schema "
+                "migration and re-embedding existing documents"
+            )
         return value
 
     @model_validator(mode="after")

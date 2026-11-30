@@ -1,5 +1,55 @@
 # NexusAI API background jobs
 
+## PostgreSQL and pgvector
+
+The local Compose stack provides PostgreSQL 16 from the `pgvector/pgvector:pg16`
+image. The image includes pgvector's server-side extension files; the extension
+must still be enabled in each target database. The init SQL enables it when a
+database volume is first created, and the Alembic migration also runs
+`CREATE EXTENSION IF NOT EXISTS vector` so an existing database can be upgraded.
+
+The root `.env.example` uses development-only values and publishes PostgreSQL
+only on `127.0.0.1:5433`. Copy it to the root `.env` only if you do not already
+have one. In `apps/api/.env`, set `DATABASE_URL` to the same host port (the API
+example uses `5433`). If you choose a different `POSTGRES_PORT`, update the API
+URL to match. Do not put production credentials in these development files.
+
+Install and start Docker Desktop (or another compatible Docker Engine), then
+from the repository root start PostgreSQL:
+
+```powershell
+docker compose up -d postgres
+docker compose ps postgres
+docker compose exec postgres pg_isready -U nexusai -d nexusai
+docker compose exec postgres psql -U nexusai -d nexusai -c "SELECT extname FROM pg_extension WHERE extname = 'vector';"
+```
+
+From `apps/api`, apply application migrations and verify the vector column:
+
+```powershell
+uv sync --all-groups
+uv run alembic upgrade heads
+docker compose exec postgres psql -U nexusai -d nexusai -c "SELECT format_type(atttypid, atttypmod) FROM pg_attribute WHERE attrelid = 'document_chunks'::regclass AND attname = 'embedding' AND NOT attisdropped;"
+```
+
+The column is nullable so existing chunks remain valid while embedding
+generation and writes are added in a later step. It uses 1536 dimensions to
+match `text-embedding-3-small`. Changing the embedding model or dimensions
+requires a matching schema migration and re-embedding existing documents.
+There is deliberately no vector index yet: the current development corpus is
+small and retrieval is not implemented, so index type and distance operator
+should be selected with the retrieval strategy.
+
+PostgreSQL and MinIO use named Docker volumes. Stop services without deleting
+their data with:
+
+```powershell
+docker compose stop
+```
+
+Do not pass `-v` to `docker compose down` unless you intentionally want to
+delete the persistent volumes.
+
 ## Automatic local setup
 
 From the repository root, run:
@@ -63,8 +113,10 @@ uv run python -m app.jobs.worker
 ```
 
 Documents are stored under `storage_data` by default. The worker extracts text
-from PDF, DOCX, and UTF-8 TXT files and persists the extracted text. Vector
-embeddings and a retrieval index are not yet implemented in this repository.
+from PDF, DOCX, and UTF-8 TXT files and persists the extracted text. The
+`document_chunks.embedding` vector column and pgvector extension are migrated,
+but embedding generation, vector writes, and a retrieval index are not yet
+implemented in the document pipeline.
 
 ## What background jobs do
 

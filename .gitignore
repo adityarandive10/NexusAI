@@ -10,6 +10,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+storage_data/
 *.log
 coverage/
 .vscode/
