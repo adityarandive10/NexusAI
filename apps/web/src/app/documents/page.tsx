@@ -1,11 +1,13 @@
 "use client";
 
-import { ChangeEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
 import {
   deleteDocument,
   DocumentChunk,
   getDocumentChunks,
   getDocuments,
+  searchWorkspace,
+  SemanticSearchResult,
   uploadDocument,
   Document,
 } from "@/lib/documents";
@@ -80,6 +82,13 @@ export default function DocumentsPage() {
   const [page, setPage] = useState(0);
 
   const [search, setSearch] = useState("");
+  const [semanticQuery, setSemanticQuery] = useState("");
+  const [semanticResults, setSemanticResults] = useState<
+    SemanticSearchResult[]
+  >([]);
+  const [semanticLoading, setSemanticLoading] = useState(false);
+  const [semanticError, setSemanticError] = useState("");
+  const [semanticSearched, setSemanticSearched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -136,6 +145,41 @@ export default function DocumentsPage() {
     }
   }
 
+  async function handleSemanticSearch(
+    event: FormEvent<HTMLFormElement>,
+  ): Promise<void> {
+    event.preventDefault();
+    const query = semanticQuery.trim();
+
+    if (!configured) {
+      setSemanticError("Connect an authorized workspace before searching.");
+      return;
+    }
+    if (!query) {
+      setSemanticError("Enter a question or phrase to search.");
+      return;
+    }
+
+    setSemanticLoading(true);
+    setSemanticError("");
+    setSemanticResults([]);
+    setSemanticSearched(false);
+
+    try {
+      const response = await searchWorkspace(
+        config.workspaceId,
+        config.accessToken,
+        { query, top_k: 5 },
+      );
+      setSemanticResults(response.results);
+      setSemanticSearched(true);
+    } catch (err) {
+      setSemanticError(displayError(err));
+    } finally {
+      setSemanticLoading(false);
+    }
+  }
+
   async function connectConfiguration(
     currentConfig: DevConfig,
     persist: boolean,
@@ -164,6 +208,9 @@ export default function DocumentsPage() {
       setPage(0);
       setConfigured(true);
       setShowConfig(false);
+      setSemanticResults([]);
+      setSemanticSearched(false);
+      setSemanticError("");
     } catch (err) {
       setConfigured(false);
       setShowConfig(true);
@@ -303,6 +350,10 @@ export default function DocumentsPage() {
     setPage(0);
     setSelectedFile(null);
     setUploadProgress(0);
+    setSemanticQuery("");
+    setSemanticResults([]);
+    setSemanticSearched(false);
+    setSemanticError("");
     setError("");
     setSuccess("Configuration cleared.");
   }
@@ -494,6 +545,85 @@ export default function DocumentsPage() {
             {success}
           </div>
         )}
+
+        <section className="rounded-2xl border bg-white p-5 shadow-sm">
+          <div className="mb-4">
+            <h2 className="font-semibold">Semantic Search</h2>
+            <p className="mt-1 text-sm text-gray-500">
+              Find relevant passages in completed documents in this workspace.
+            </p>
+          </div>
+
+          <form
+            className="flex flex-col gap-3 sm:flex-row"
+            onSubmit={handleSemanticSearch}
+          >
+            <label htmlFor="semantic-query" className="sr-only">
+              Search document content
+            </label>
+            <input
+              id="semantic-query"
+              value={semanticQuery}
+              onChange={(event) => {
+                setSemanticQuery(event.target.value);
+                setSemanticError("");
+              }}
+              maxLength={8000}
+              placeholder="Ask a question or describe what you need..."
+              disabled={!configured || semanticLoading}
+              className="min-w-0 flex-1 rounded-lg border px-4 py-2.5 text-sm outline-none focus:border-blue-500 disabled:bg-gray-50"
+            />
+            <button
+              type="submit"
+              disabled={!configured || semanticLoading}
+              className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              {semanticLoading ? "Searching..." : "Search knowledge"}
+            </button>
+          </form>
+
+          {!configured && (
+            <p className="mt-3 text-sm text-gray-500">
+              Connect a workspace to search its processed documents.
+            </p>
+          )}
+          {semanticError && (
+            <p className="mt-3 text-sm text-red-700" role="alert">
+              {semanticError}
+            </p>
+          )}
+          {semanticLoading && (
+            <p className="mt-4 text-sm text-gray-500" aria-live="polite">
+              Searching authorized workspace content...
+            </p>
+          )}
+          {semanticSearched && semanticResults.length === 0 && (
+            <p className="mt-4 text-sm text-gray-500" aria-live="polite">
+              No matching processed passages were found.
+            </p>
+          )}
+          {semanticResults.length > 0 && (
+            <div className="mt-5 space-y-3" aria-live="polite">
+              {semanticResults.map((result) => (
+                <article
+                  key={result.chunk_id}
+                  className="rounded-xl border bg-gray-50 p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-medium">{result.document_name}</p>
+                    <p className="text-xs text-gray-500">
+                      Chunk {result.chunk_index + 1} · Similarity{" "}
+                      {result.similarity_score.toFixed(3)}
+                    </p>
+                  </div>
+                  <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-gray-700">
+                    {result.content}
+                  </p>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
 
         {previewDocument && (
           <section

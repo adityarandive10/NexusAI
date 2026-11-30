@@ -37,6 +37,28 @@ export interface DocumentListResponse {
   total: number;
 }
 
+export interface SemanticSearchRequest {
+  query: string;
+  top_k?: number;
+  min_similarity?: number;
+}
+
+export interface SemanticSearchResult {
+  chunk_id: string;
+  document_id: string;
+  document_name: string;
+  chunk_index: number;
+  content: string;
+  similarity_score: number;
+  cosine_distance: number;
+  created_at: string;
+}
+
+export interface SemanticSearchResponse {
+  query: string;
+  results: SemanticSearchResult[];
+}
+
 const DOCUMENTS_BASE = "/api/v1/workspaces";
 
 export async function getDocuments(
@@ -102,6 +124,21 @@ export async function getDocumentChunks(
   return apiFetch<DocumentChunkListResponse>(
     `${DOCUMENTS_BASE}/${workspaceId}/documents/${documentId}/chunks?limit=${limit}&offset=${offset}`,
     {},
+    accessToken,
+  );
+}
+
+export async function searchWorkspace(
+  workspaceId: string,
+  accessToken: string,
+  request: SemanticSearchRequest,
+): Promise<SemanticSearchResponse> {
+  return apiFetch<SemanticSearchResponse>(
+    `${DOCUMENTS_BASE}/${workspaceId}/search`,
+    {
+      method: "POST",
+      body: JSON.stringify(request),
+    },
     accessToken,
   );
 }
