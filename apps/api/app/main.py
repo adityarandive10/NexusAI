@@ -12,6 +12,7 @@ from app.middleware.request_id import RequestIDMiddleware
 from app.middleware.request_logging import RequestLoggingMiddleware
 from app.modules.auth.router import router as auth_router
 from app.modules.documents.router import router as documents_router
+from app.modules.search.router import router as search_router
 
 configure_logging()
 
@@ -42,6 +43,7 @@ app.add_middleware(
 # Routers
 app.include_router(auth_router, prefix=settings.api_v1_prefix)
 app.include_router(documents_router, prefix=settings.api_v1_prefix)
+app.include_router(search_router, prefix=settings.api_v1_prefix)
 
 
 @app.get("/", tags=["Root"])

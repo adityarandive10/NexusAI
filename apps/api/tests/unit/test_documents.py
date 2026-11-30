@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
+from app.core.config import EMBEDDING_DIMENSIONS
 from app.core.exceptions import register_exception_handlers
 from app.db.session import get_db
 from app.jobs.tasks import process_document
@@ -20,6 +21,11 @@ from app.modules.documents import router as document_routes
 from app.modules.documents.processing import extract_document_text
 from app.modules.documents.validation.policy import MAX_UPLOAD_SIZE_BYTES
 from app.storage.base import StorageProvider
+
+
+class StaticEmbeddingService:
+    async def embed_texts(self, texts: list[str]) -> list[list[float]]:
+        return [[0.1] * EMBEDDING_DIMENSIONS for _ in texts]
 
 
 class StaticSession:
@@ -524,6 +530,9 @@ def test_processing_persists_extracted_text_or_failure(
         def get(self, _model, _document_id):
             return document
 
+        def scalar(self, _statement):
+            return document
+
         def commit(self):
             self.commits += 1
 
@@ -565,6 +574,10 @@ def test_processing_persists_extracted_text_or_failure(
         "app.jobs.tasks.extract_document_text",
         extract,
     )
+    monkeypatch.setattr(
+        "app.jobs.tasks.create_embedding_service",
+        lambda: StaticEmbeddingService(),
+    )
 
     if extractor_error is None:
         asyncio.run(process_document.func(str(document.id)))
@@ -600,6 +613,9 @@ def test_processing_marks_document_failed_when_chunk_persistence_fails(monkeypat
         def get(self, _model, _document_id):
             return document
 
+        def scalar(self, _statement):
+            return document
+
         def commit(self):
             self.commits += 1
 
@@ -626,12 +642,16 @@ def test_processing_marks_document_failed_when_chunk_persistence_fails(monkeypat
         "app.jobs.tasks.extract_document_text",
         lambda _extension, _content: "extracted words",
     )
+    monkeypatch.setattr(
+        "app.jobs.tasks.create_embedding_service",
+        lambda: StaticEmbeddingService(),
+    )
 
     def fail_chunks(**_kwargs):
         raise RuntimeError("database write failed")
 
     monkeypatch.setattr(
-        "app.jobs.tasks.persist_document_chunks",
+        "app.jobs.tasks.persist_embedded_document_chunks",
         fail_chunks,
     )
 
@@ -639,7 +659,9 @@ def test_processing_marks_document_failed_when_chunk_persistence_fails(monkeypat
         asyncio.run(process_document.func(str(document.id)))
 
     assert document.status == "failed"
-    assert document.processing_error == "Document chunking or persistence failed."
+    assert document.processing_error == (
+        "Document chunking, embedding, or persistence failed."
+    )
     assert session.closed
 
 
@@ -647,21 +669,19 @@ def test_processing_handles_document_deleted_during_processing(monkeypatch):
     document_id = uuid4()
 
     class ProcessingSession:
-        def __init__(self):
-            self.get_calls = 0
-            self.closed = False
+        closed = False
 
         def get(self, _model, _document_id):
-            self.get_calls += 1
-            if self.get_calls == 1:
-                return SimpleNamespace(
-                    id=document_id,
-                    storage_key="organizations/workspace/document.txt",
-                    file_extension=".txt",
-                    status="queued",
-                    processing_error=None,
-                )
             return None
+
+        def scalar(self, _statement):
+            return SimpleNamespace(
+                id=document_id,
+                storage_key="organizations/workspace/document.txt",
+                file_extension=".txt",
+                status="queued",
+                processing_error=None,
+            )
 
         def commit(self):
             return None

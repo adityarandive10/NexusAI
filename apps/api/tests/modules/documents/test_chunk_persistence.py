@@ -1,8 +1,12 @@
 from unittest.mock import MagicMock
 from uuid import uuid4
 
+import pytest
+
+from app.core.config import EMBEDDING_DIMENSIONS
 from app.modules.documents.chunk_persistence import (
     persist_document_chunks,
+    persist_embedded_document_chunks,
 )
 
 
@@ -100,3 +104,41 @@ def test_chunks_belong_to_correct_document():
     saved_chunks = db.add_all.call_args.args[0]
 
     assert all(chunk.document_id == document_id for chunk in saved_chunks)
+
+
+def test_persist_embedded_document_chunks_stores_vectors_with_chunk_records():
+    db = MagicMock()
+    document_id = uuid4()
+    chunks = ["first chunk", "second chunk"]
+    embeddings = [
+        [0.1] * EMBEDDING_DIMENSIONS,
+        [0.2] * EMBEDDING_DIMENSIONS,
+    ]
+
+    count = persist_embedded_document_chunks(
+        db=db,
+        document_id=document_id,
+        chunks=chunks,
+        embeddings=embeddings,
+    )
+
+    records = db.add_all.call_args.args[0]
+    assert count == 2
+    assert [record.content for record in records] == chunks
+    assert [record.embedding for record in records] == embeddings
+    assert all(record.document_id == document_id for record in records)
+
+
+def test_persist_embedded_document_chunks_rejects_mismatched_results():
+    db = MagicMock()
+
+    with pytest.raises(ValueError, match="exactly one embedding"):
+        persist_embedded_document_chunks(
+            db=db,
+            document_id=uuid4(),
+            chunks=["first chunk", "second chunk"],
+            embeddings=[[0.1] * EMBEDDING_DIMENSIONS],
+        )
+
+    db.execute.assert_not_called()
+    db.add_all.assert_not_called()

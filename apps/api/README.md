@@ -32,13 +32,13 @@ uv run alembic upgrade heads
 docker compose exec postgres psql -U nexusai -d nexusai -c "SELECT format_type(atttypid, atttypmod) FROM pg_attribute WHERE attrelid = 'document_chunks'::regclass AND attname = 'embedding' AND NOT attisdropped;"
 ```
 
-The column is nullable so existing chunks remain valid while embedding
-generation and writes are added in a later step. It uses 1536 dimensions to
-match `text-embedding-3-small`. Changing the embedding model or dimensions
-requires a matching schema migration and re-embedding existing documents.
-There is deliberately no vector index yet: the current development corpus is
-small and retrieval is not implemented, so index type and distance operator
-should be selected with the retrieval strategy.
+The nullable `document_chunks.embedding` column uses 1536 dimensions to match
+`text-embedding-3-small`. The document worker writes vectors as part of
+processing, and the workspace semantic-search endpoint uses cosine distance.
+There is deliberately no vector index yet; exact search is appropriate for the
+current development corpus. Changing the embedding model requires re-embedding
+existing documents; changing dimensions also requires a matching schema
+migration.
 
 PostgreSQL and MinIO use named Docker volumes. Stop services without deleting
 their data with:
@@ -104,8 +104,9 @@ create a development authentication bypass. The local browser session saves a
 token only after both `/api/v1/auth/me` and the selected workspace's document
 list authorize successfully.
 
-To process uploaded documents, run migrations including the Procrastinate
-schema and start a worker in another `apps/api` terminal:
+To process uploaded documents, configure `OPENAI_API_KEY` in `apps/api/.env`,
+run migrations including the Procrastinate schema, and start a worker in
+another `apps/api` terminal:
 
 ```powershell
 uv run alembic upgrade heads
@@ -113,10 +114,48 @@ uv run python -m app.jobs.worker
 ```
 
 Documents are stored under `storage_data` by default. The worker extracts text
-from PDF, DOCX, and UTF-8 TXT files and persists the extracted text. The
-`document_chunks.embedding` vector column and pgvector extension are migrated,
-but embedding generation, vector writes, and a retrieval index are not yet
-implemented in the document pipeline.
+from PDF, DOCX, and UTF-8 TXT files, chunks the extracted text, generates
+OpenAI embeddings, and persists the chunks and vectors. `EMBEDDING_PROVIDER`
+defaults to `openai`, and `EMBEDDING_MODEL` defaults to
+`text-embedding-3-small`; `EMBEDDING_DIMENSIONS` must remain `1536` to match
+the migrated vector column. `EMBEDDING_BATCH_SIZE` defaults to `64`, and
+`EMBEDDING_TIMEOUT_SECONDS` defaults to `30`. Processing failures are recorded
+on the document and raised for the configured Procrastinate retries. The
+embedding API key is never returned to the frontend.
+
+## Semantic search
+
+The Documents page provides a workspace-scoped semantic search over completed
+documents. The API endpoint is:
+
+```text
+POST /api/v1/workspaces/{workspace_id}/search
+Authorization: Bearer <OIDC-or-development-token>
+Content-Type: application/json
+```
+
+Example request:
+
+```json
+{
+  "query": "What does the handbook say about parental leave?",
+  "top_k": 5,
+  "min_similarity": 0.3
+}
+```
+
+`query` is required and limited to 8000 characters. `top_k` defaults to 5 and
+must be between 1 and 50. `min_similarity` is optional and ranges from 0 to 1.
+The response contains the matching chunk text and document metadata, ordered by
+cosine distance; `similarity_score` is `1 - cosine_distance`.
+
+The endpoint requires a workspace member role (admin, editor, or viewer). It
+derives the organization from the authenticated membership and filters by
+both organization and workspace, so a client-supplied workspace ID alone does
+not grant access. Only completed documents with stored embeddings are
+searchable. Invalid requests receive validation errors; missing embedding
+configuration or provider failures return a service-unavailable response
+without exposing provider credentials.
 
 ## What background jobs do
 
@@ -247,9 +286,6 @@ Database-backed queue integration tests, if added later, require PostgreSQL
 with the migrations applied. The current unit tests do not verify a live
 PostgreSQL connection or production deployment behavior.
 
-## Future RAG processing
-
-The worker extracts text from supported uploads and stores it with the document
-record. Chunking, embedding generation, vector writes, and retrieval indexing
-are not implemented yet; document `completed` currently means text extraction
-finished, not that the file is searchable by the AI assistant.
+Document completion means extraction, chunking, and embedding persistence
+succeeded. Semantic search returns relevant passages; it does not generate an
+AI answer or perform a separate vector-index lookup.
