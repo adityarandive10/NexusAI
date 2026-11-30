@@ -471,7 +471,7 @@ NexusAI is being developed as an engineering-focused project with an emphasis on
 - Agentic workflows.
 - Security and multi-tenancy.
 - Testing, observability and deployment.
-
+- yaar, ye kya ho raha hai.
 ---
 
 ## 📜 License
