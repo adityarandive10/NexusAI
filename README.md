@@ -476,7 +476,7 @@ NexusAI is being developed as an engineering-focused project with an emphasis on
 
 ## 📜 License
 
-
+is there the place 
 ---
 
 **NexusAI — Connecting Enterprise Knowledge with Intelligent Action.**
