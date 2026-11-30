@@ -30,6 +30,39 @@ def persist_document_chunks(
         overlap=overlap,
     )
 
+    return persist_document_chunk_records(
+        db=db,
+        document_id=document_id,
+        chunks=chunks,
+    )
+
+
+def persist_embedded_document_chunks(
+    db: Session,
+    document_id: UUID,
+    chunks: list[str],
+    embeddings: list[list[float]],
+) -> int:
+    if len(chunks) != len(embeddings):
+        raise ValueError("Each document chunk must have exactly one embedding")
+
+    return persist_document_chunk_records(
+        db=db,
+        document_id=document_id,
+        chunks=chunks,
+        embeddings=embeddings,
+    )
+
+
+def persist_document_chunk_records(
+    db: Session,
+    document_id: UUID,
+    chunks: list[str],
+    embeddings: list[list[float]] | None = None,
+) -> int:
+    if embeddings is not None and len(chunks) != len(embeddings):
+        raise ValueError("Each document chunk must have exactly one embedding")
+
     # Remove previous chunks so reprocessing doesn't create duplicates.
     db.execute(delete(DocumentChunk).where(DocumentChunk.document_id == document_id))
 
@@ -38,6 +71,7 @@ def persist_document_chunks(
             document_id=document_id,
             chunk_index=index,
             content=content,
+            embedding=embeddings[index] if embeddings is not None else None,
         )
         for index, content in enumerate(chunks)
     ]

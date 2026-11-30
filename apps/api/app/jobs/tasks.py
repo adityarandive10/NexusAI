@@ -2,11 +2,18 @@ import logging
 from datetime import UTC, datetime
 from uuid import UUID
 
+from sqlalchemy import select
+
 from app.db.session import get_session_factory
 from app.jobs.config import job_app
 from app.models.document import Document
-from app.modules.documents.chunk_persistence import persist_document_chunks
+from app.models.document_chunk import DocumentChunk
+from app.modules.documents.chunk_persistence import (
+    persist_embedded_document_chunks,
+)
+from app.modules.documents.chunking import chunk_text
 from app.modules.documents.processing import extract_document_text
+from app.modules.embeddings import create_embedding_service
 from app.storage.factory import get_storage_provider
 
 logger = logging.getLogger("nexusai.jobs")
@@ -29,10 +36,35 @@ async def process_document(document_id: str) -> None:
     db = get_session_factory()()
 
     try:
-        document = db.get(Document, parsed_document_id)
+        document = db.scalar(
+            select(Document).where(Document.id == parsed_document_id).with_for_update()
+        )
 
         if document is None:
             raise ValueError("Document no longer exists")
+
+        if document.status == "processing":
+            logger.info(
+                "Skipping duplicate document processing task",
+                extra={"document_id": str(parsed_document_id)},
+            )
+            return
+
+        if document.status == "completed":
+            unembedded_chunk_id = db.scalar(
+                select(DocumentChunk.id)
+                .where(
+                    DocumentChunk.document_id == parsed_document_id,
+                    DocumentChunk.embedding.is_(None),
+                )
+                .limit(1)
+            )
+            if unembedded_chunk_id is None:
+                logger.info(
+                    "Skipping already-processed document",
+                    extra={"document_id": str(parsed_document_id)},
+                )
+                return
 
         document.status = "processing"
         document.processing_error = None
@@ -72,10 +104,13 @@ async def process_document(document_id: str) -> None:
             raise ValueError("Document was removed during processing")
 
         try:
-            chunk_count = persist_document_chunks(
+            chunks = chunk_text(extracted_text)
+            embeddings = await create_embedding_service().embed_texts(chunks)
+            chunk_count = persist_embedded_document_chunks(
                 db=db,
                 document_id=parsed_document_id,
-                extracted_text=extracted_text,
+                chunks=chunks,
+                embeddings=embeddings,
             )
 
             document.extracted_text = extracted_text
@@ -92,11 +127,13 @@ async def process_document(document_id: str) -> None:
 
             if document is not None:
                 document.status = "failed"
-                document.processing_error = "Document chunking or persistence failed."
+                document.processing_error = (
+                    "Document chunking, embedding, or persistence failed."
+                )
                 db.commit()
 
             logger.exception(
-                "Document processing failed during chunk persistence",
+                "Document processing failed during chunk embedding or persistence",
                 extra={"document_id": str(parsed_document_id)},
             )
 

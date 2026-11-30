@@ -8,7 +8,7 @@ from app.core.config import EMBEDDING_DIMENSIONS, Settings
 from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
 from app.modules.embeddings.service import EmbeddingService
-from app.providers.embeddings.base import EmbeddingProvider
+from app.providers.embeddings.base import EmbeddingProvider, EmbeddingProviderError
 
 
 class IncorrectDimensionProvider(EmbeddingProvider):
@@ -48,7 +48,7 @@ def test_document_chunk_vector_supports_cosine_similarity_queries():
 async def test_embedding_service_rejects_vectors_with_wrong_dimension():
     service = EmbeddingService(IncorrectDimensionProvider())
 
-    with pytest.raises(ValueError, match="unexpected dimension"):
+    with pytest.raises(EmbeddingProviderError, match="invalid vector"):
         await service.embed_text("A document chunk")
 
 

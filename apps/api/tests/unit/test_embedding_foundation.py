@@ -58,6 +58,7 @@ def test_openai_provider_initialization():
     provider = OpenAIEmbeddingProvider(
         api_key=SecretStr("test-key"),
         model="text-embedding-3-small",
+        dimensions=EMBEDDING_DIMENSIONS,
     )
 
     assert provider.model == "text-embedding-3-small"
@@ -68,6 +69,9 @@ def test_factory_creates_openai_provider(monkeypatch):
     fake_settings = SimpleNamespace(
         embedding_provider="openai",
         embedding_model="text-embedding-3-small",
+        embedding_dimensions=EMBEDDING_DIMENSIONS,
+        embedding_batch_size=64,
+        embedding_timeout_seconds=30,
         openai_api_key=SecretStr("test-key"),
     )
 
@@ -87,6 +91,9 @@ def test_factory_requires_openai_api_key(monkeypatch):
     fake_settings = SimpleNamespace(
         embedding_provider="openai",
         embedding_model="text-embedding-3-small",
+        embedding_dimensions=EMBEDDING_DIMENSIONS,
+        embedding_batch_size=64,
+        embedding_timeout_seconds=30,
         openai_api_key=None,
     )
 
@@ -104,6 +111,9 @@ def test_factory_rejects_unsupported_provider(monkeypatch):
     fake_settings = SimpleNamespace(
         embedding_provider="unsupported",
         embedding_model="some-model",
+        embedding_dimensions=EMBEDDING_DIMENSIONS,
+        embedding_batch_size=64,
+        embedding_timeout_seconds=30,
         openai_api_key=SecretStr("test-key"),
     )
 
