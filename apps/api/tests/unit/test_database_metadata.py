@@ -11,6 +11,8 @@ def test_all_identity_tables_are_registered():
         "workspace_memberships",
         "documents",
         "document_chunks",
+        "conversations",
+        "messages",
     }
 
     assert set(Base.metadata.tables.keys()) == expected
