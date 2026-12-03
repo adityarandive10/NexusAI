@@ -4,7 +4,6 @@ from app.modules.conversations.memory import ConversationHistory
 from app.modules.rag.context import AssembledContext, ContextSource
 from app.providers.llm.base import LLMProvider
 
-
 DEFAULT_MAX_OUTPUT_TOKENS = 1200
 
 INSUFFICIENT_CONTEXT_RESPONSE = (

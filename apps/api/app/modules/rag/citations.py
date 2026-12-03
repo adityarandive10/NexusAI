@@ -3,7 +3,6 @@ from dataclasses import dataclass
 
 from app.modules.rag.context import AssembledContext, ContextSource
 
-
 _CITATION_PATTERN = re.compile(r"(?<![A-Za-z0-9_])\[(S\d+)\](?![A-Za-z0-9_])")
 
 
@@ -24,6 +23,11 @@ class CitationValidationResult:
     def has_citations(self) -> bool:
         """Whether the answer contains at least one recognized citation."""
         return bool(self.extracted_citation_ids)
+
+    @property
+    def is_fully_cited(self) -> bool:
+        """Whether the answer contains citations and all IDs are valid."""
+        return self.has_citations and self.is_valid
 
 
 class CitationValidator:

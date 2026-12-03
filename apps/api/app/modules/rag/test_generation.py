@@ -180,3 +180,60 @@ def test_generation_service_rejects_invalid_token_limit():
 
 def test_default_output_token_limit():
     assert DEFAULT_MAX_OUTPUT_TOKENS == 1200
+
+
+@pytest.mark.asyncio
+async def test_generate_includes_conversation_history_in_prompt():
+    from app.modules.conversations.memory import (
+        ConversationHistory,
+        ConversationHistoryMessage,
+    )
+
+    provider = FakeLLMProvider()
+    service = RAGGenerationService(provider=provider)
+
+    history = ConversationHistory(
+        messages=(
+            ConversationHistoryMessage(
+                role="user",
+                content="Tell me about the leave policy.",
+            ),
+            ConversationHistoryMessage(
+                role="assistant",
+                content="We were discussing annual leave.",
+            ),
+        ),
+        estimated_tokens=20,
+    )
+
+    await service.generate(
+        question="How many days are available?",
+        context=make_context(),
+        conversation_history=history,
+    )
+
+    prompt = provider.calls[0]["prompt"]
+
+    assert "Tell me about the leave policy." in prompt
+    assert "We were discussing annual leave." in prompt
+    assert "CONVERSATION HISTORY:" in prompt
+    assert "RETRIEVED CONTEXT:" in prompt
+
+
+@pytest.mark.asyncio
+async def test_generate_separates_history_from_retrieved_evidence():
+    provider = FakeLLMProvider()
+    service = RAGGenerationService(provider=provider)
+
+    await service.generate(
+        question="What is the policy?",
+        context=make_context(),
+    )
+
+    prompt = provider.calls[0]["prompt"]
+
+    assert "<conversation_history>" in prompt
+    assert "</conversation_history>" in prompt
+    assert "<retrieved_context>" in prompt
+    assert "</retrieved_context>" in prompt
+    assert "Use retrieved documents as the evidence" in prompt
