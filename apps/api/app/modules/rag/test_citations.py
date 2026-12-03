@@ -162,3 +162,55 @@ def test_rejects_duplicate_source_identifiers():
             answer="Example [S1].",
             context=context,
         )
+
+
+def test_is_fully_cited_when_all_citations_are_valid():
+    context = make_context()
+
+    result = CitationValidator.validate(
+        answer="Annual leave is available [S1].",
+        context=context,
+    )
+
+    assert result.is_valid is True
+    assert result.has_citations is True
+    assert result.is_fully_cited is True
+
+
+def test_is_not_fully_cited_when_answer_has_no_citations():
+    context = make_context()
+
+    result = CitationValidator.validate(
+        answer="I could not find enough information.",
+        context=context,
+    )
+
+    assert result.is_valid is True
+    assert result.has_citations is False
+    assert result.is_fully_cited is False
+
+
+def test_is_not_fully_cited_when_answer_has_invalid_citations():
+    context = make_context()
+
+    result = CitationValidator.validate(
+        answer="The policy provides 30 days [S99].",
+        context=context,
+    )
+
+    assert result.is_valid is False
+    assert result.has_citations is True
+    assert result.is_fully_cited is False
+
+
+def test_is_not_fully_cited_when_valid_and_invalid_citations_are_mixed():
+    context = make_context()
+
+    result = CitationValidator.validate(
+        answer="The policy provides 20 days [S1] and 30 days [S99].",
+        context=context,
+    )
+
+    assert result.is_valid is False
+    assert result.has_citations is True
+    assert result.is_fully_cited is False

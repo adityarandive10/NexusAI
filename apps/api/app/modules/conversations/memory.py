@@ -4,7 +4,6 @@ from uuid import UUID
 
 from app.models.message import Message
 
-
 DEFAULT_MAX_HISTORY_TOKENS = 4000
 DEFAULT_MAX_HISTORY_MESSAGES = 30
 
