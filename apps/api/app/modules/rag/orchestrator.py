@@ -1,6 +1,9 @@
 from sqlalchemy.orm import Session
 
-from app.modules.conversations.memory import ConversationMemoryService
+from app.modules.conversations.memory import (
+    ConversationHistory,
+    ConversationMemoryService,
+)
 from app.modules.embeddings.service import EmbeddingService
 from app.modules.rag.citations import CitationValidator
 from app.modules.rag.context import ContextAssembler
@@ -38,12 +41,16 @@ class RAGOrchestrator:
         self.generation_service = generation_service
         self.citation_validator = citation_validator
 
-    async def run(self, request: RAGPipelineRequest) -> RAGPipelineResult:
+    async def run(
+        self,
+        request: RAGPipelineRequest,
+        *,
+        conversation_history: ConversationHistory | None = None,
+        load_history: bool = True,
+    ) -> RAGPipelineResult:
         """Execute retrieval, context assembly, generation, and validation."""
 
-        conversation_history = None
-
-        if request.conversation_id is not None:
+        if request.conversation_id is not None and load_history:
             try:
                 conversation_history = self.memory_service.load_history(
                     conversation_id=request.conversation_id,
