@@ -14,13 +14,24 @@ have one. In `apps/api/.env`, set `DATABASE_URL` to the same host port (the API
 example uses `5433`). If you choose a different `POSTGRES_PORT`, update the API
 URL to match. Do not put production credentials in these development files.
 
-Install and start Docker Desktop (or another compatible Docker Engine), then
-from the repository root start PostgreSQL:
+Install Docker Desktop and start it before using the development database. From
+the repository root, run the startup check:
 
 ```powershell
-docker compose up -d postgres
-docker compose ps postgres
-docker compose exec postgres pg_isready -U nexusai -d nexusai
+.\scripts\dev-start.ps1
+```
+
+The script checks Docker Desktop and the selected Engine, confirms Compose maps
+PostgreSQL to `127.0.0.1:5433`, starts only the PostgreSQL service, waits for its
+health check, and verifies a real SQLAlchemy connection using the API's
+`DATABASE_URL`. It does not remove containers or volumes. If the Engine is
+unavailable, start Docker Desktop (for example, with `docker desktop start`),
+wait for it to finish starting, and rerun the script. If it still cannot start,
+check Docker Desktop's WSL 2/Linux engine settings.
+
+To confirm pgvector is enabled after startup:
+
+```powershell
 docker compose exec postgres psql -U nexusai -d nexusai -c "SELECT extname FROM pg_extension WHERE extname = 'vector';"
 ```
 
@@ -58,12 +69,12 @@ From the repository root, run:
 pnpm setup:dev
 ```
 
-The setup script uses Docker PostgreSQL on port `5433` when port `5432` is
-already occupied. It creates a local `.env`, generates a development-only
-authentication secret, applies migrations, creates the development user,
-organization, workspace and membership, and prints the real workspace UUID and
-24-hour development token. Docker Desktop or Docker Engine must be installed
-and running.
+The setup uses PostgreSQL on port `5433`, preserves existing database settings
+and data, creates `apps/api/.env` if needed, and generates a development-only
+authentication secret only when one is missing. It applies migrations and
+creates the development user, organization, workspace, and membership
+idempotently. It prints the workspace UUID but never prints the access token or
+secret. Docker Desktop must be installed and running.
 
 The Documents page also provides **Use local development connection**, which
 calls `/api/v1/auth/development/config` to create or retrieve the same local
@@ -76,7 +87,7 @@ From the repository root, install the Python environment and start the local
 PostgreSQL service:
 
 ```powershell
-docker compose up -d postgres
+.\scripts\dev-start.ps1
 Set-Location apps/api
 uv sync --all-groups
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
