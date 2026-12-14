@@ -82,9 +82,10 @@ async def test_document_task_embeds_chunks_and_commits_them_as_completed(
 @pytest.mark.asyncio
 async def test_document_task_marks_embedding_failure_and_reraises_for_retry(
     monkeypatch,
+    caplog,
 ):
     db = create_database()
-    provider_error = EmbeddingProviderError("provider unavailable")
+    provider_error = EmbeddingProviderError("api_key=never-log-this")
     embeddings = FakeEmbeddingService(failure=provider_error)
     document_id = install_pipeline_fakes(monkeypatch, db, embeddings)
 
@@ -95,6 +96,7 @@ async def test_document_task_marks_embedding_failure_and_reraises_for_retry(
     assert db.document.processing_error == (
         "Document chunking, embedding, or persistence failed."
     )
+    assert "never-log-this" not in caplog.text
     db.add_all.assert_not_called()
     assert db.commit.call_count == 2
 
@@ -116,10 +118,98 @@ async def test_document_task_skips_completed_documents_with_vectors(monkeypatch)
     db = create_database(document_status="completed")
     embeddings = FakeEmbeddingService()
     document_id = install_pipeline_fakes(monkeypatch, db, embeddings)
-    db.scalar.side_effect = [db.document, None]
+    db.scalar.side_effect = [db.document, None, uuid4()]
 
     await tasks.process_document.func(str(document_id))
 
     assert embeddings.received_texts is None
     db.commit.assert_not_called()
-    assert db.scalar.call_count == 2
+    assert db.scalar.call_count == 3
+
+
+@pytest.mark.asyncio
+async def test_document_task_recovers_completed_document_with_missing_embeddings(
+    monkeypatch,
+):
+    db = create_database(document_status="completed")
+    embeddings = FakeEmbeddingService()
+    document_id = install_pipeline_fakes(monkeypatch, db, embeddings)
+    db.scalar.side_effect = [db.document, uuid4()]
+
+    await tasks.process_document.func(str(document_id))
+
+    assert embeddings.received_texts
+    assert db.document.status == "completed"
+    assert db.add_all.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_document_task_recovers_completed_document_without_chunks(monkeypatch):
+    db = create_database(document_status="completed")
+    embeddings = FakeEmbeddingService()
+    document_id = install_pipeline_fakes(monkeypatch, db, embeddings)
+    db.scalar.side_effect = [db.document, None, None]
+
+    await tasks.process_document.func(str(document_id))
+
+    assert embeddings.received_texts
+    assert db.document.status == "completed"
+    assert db.add_all.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_document_task_rejects_invalid_embeddings_without_persisting(
+    monkeypatch,
+):
+    db = create_database()
+    embeddings = FakeEmbeddingService()
+    document_id = install_pipeline_fakes(monkeypatch, db, embeddings)
+
+    async def invalid_embeddings(_texts: list[str]) -> list[list[float]]:
+        return [[float("nan")] * EMBEDDING_DIMENSIONS]
+
+    embeddings.embed_texts = invalid_embeddings
+
+    with pytest.raises(ValueError, match="valid embedding"):
+        await tasks.process_document.func(str(document_id))
+
+    db.add_all.assert_not_called()
+    assert db.document.status == "failed"
+    assert db.document.processing_error
+
+
+@pytest.mark.asyncio
+async def test_document_task_recovers_after_embedding_failure(monkeypatch):
+    db = create_database()
+    provider_error = EmbeddingProviderError("temporary provider failure")
+
+    class RecoveringEmbeddingService:
+        def __init__(self):
+            self.attempts = 0
+
+        async def embed_texts(self, texts: list[str]) -> list[list[float]]:
+            self.attempts += 1
+
+            if self.attempts == 1:
+                raise provider_error
+
+            return [[0.25] * EMBEDDING_DIMENSIONS for _ in texts]
+
+    embeddings = RecoveringEmbeddingService()
+    document_id = install_pipeline_fakes(monkeypatch, db, embeddings)
+
+    # Attempt 1: embedding fails.
+    with pytest.raises(EmbeddingProviderError):
+        await tasks.process_document.func(str(document_id))
+
+    assert db.document.status == "failed"
+
+    # Attempt 2: the same document is processed again.
+    await tasks.process_document.func(str(document_id))
+
+    assert embeddings.attempts == 2
+    assert db.document.status == "completed"
+    assert db.document.processing_error is None
+    assert db.document.extracted_text == ("A short document for semantic search.")
+    assert db.add_all.call_count == 1
+    assert db.commit.call_count == 4

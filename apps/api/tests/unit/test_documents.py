@@ -1,4 +1,5 @@
 import asyncio
+import zipfile
 from datetime import UTC, datetime
 from io import BytesIO
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ from docx import Document as WordDocument
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
+from pypdf.errors import PdfStreamError
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from app.core.config import EMBEDDING_DIMENSIONS
@@ -365,6 +367,44 @@ def test_extraction_fails_for_encrypted_or_textless_files(monkeypatch):
 
     with pytest.raises(ValueError, match="No readable text"):
         extract_document_text(".txt", b"  \n ")
+
+
+def test_extraction_rejects_empty_and_invalid_utf8_text_files():
+    with pytest.raises(ValueError, match="No readable text"):
+        extract_document_text(".txt", b"")
+
+    with pytest.raises(UnicodeDecodeError):
+        extract_document_text(".txt", b"\xff\xfe\xfa")
+
+
+def test_extraction_rejects_malformed_docx_and_pdf_files():
+    with pytest.raises(zipfile.BadZipFile):
+        extract_document_text(".docx", b"not a DOCX archive")
+
+    with pytest.raises(PdfStreamError):
+        extract_document_text(".pdf", b"not a PDF file")
+
+
+def test_extraction_rejects_unsupported_extensions_and_empty_pdf_pages():
+    with pytest.raises(ValueError, match="Unsupported document format"):
+        extract_document_text(".rtf", b"plain text")
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=100)
+    buffer = BytesIO()
+    writer.write(buffer)
+
+    with pytest.raises(ValueError, match="No readable text"):
+        extract_document_text(".pdf", buffer.getvalue())
+
+
+def test_extraction_normalizes_excess_whitespace_and_preserves_unicode():
+    extracted = extract_document_text(
+        ".txt",
+        "  Café\t東京  \r\n\r\n\r\n Ελληνικά  ".encode(),
+    )
+
+    assert extracted == "Café 東京\n\nΕλληνικά"
 
 
 def test_upload_service_removes_stored_file_if_database_commit_fails(
