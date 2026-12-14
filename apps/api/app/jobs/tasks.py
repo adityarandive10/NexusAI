@@ -2,7 +2,9 @@ import logging
 from datetime import UTC, datetime
 from uuid import UUID
 
+from procrastinate import RetryStrategy
 from sqlalchemy import select
+from sqlalchemy.exc import InterfaceError, OperationalError
 
 from app.db.session import get_session_factory
 from app.jobs.config import job_app
@@ -14,6 +16,7 @@ from app.modules.documents.chunk_persistence import (
 from app.modules.documents.chunking import chunk_text
 from app.modules.documents.processing import extract_document_text
 from app.modules.embeddings import create_embedding_service
+from app.providers.embeddings.base import EmbeddingProviderError
 from app.storage.factory import get_storage_provider
 
 logger = logging.getLogger("nexusai.jobs")
@@ -30,7 +33,18 @@ async def demo_job(identifier: str) -> None:
     logger.info("Demo job completed: %s", normalized_identifier)
 
 
-@job_app.task(queue="default", retry=3)
+@job_app.task(
+    queue="default",
+    retry=RetryStrategy(
+        max_attempts=3,
+        exponential_wait=2,
+        retry_exceptions=(
+            EmbeddingProviderError,
+            OperationalError,
+            InterfaceError,
+        ),
+    ),
+)
 async def process_document(document_id: str) -> None:
     parsed_document_id = UUID(document_id)
     db = get_session_factory()()
@@ -60,11 +74,17 @@ async def process_document(document_id: str) -> None:
                 .limit(1)
             )
             if unembedded_chunk_id is None:
-                logger.info(
-                    "Skipping already-processed document",
-                    extra={"document_id": str(parsed_document_id)},
+                existing_chunk_id = db.scalar(
+                    select(DocumentChunk.id)
+                    .where(DocumentChunk.document_id == parsed_document_id)
+                    .limit(1)
                 )
-                return
+                if existing_chunk_id is not None:
+                    logger.info(
+                        "Skipping already-processed document",
+                        extra={"document_id": str(parsed_document_id)},
+                    )
+                    return
 
         document.status = "processing"
         document.processing_error = None
@@ -78,7 +98,7 @@ async def process_document(document_id: str) -> None:
                 file_content,
             )
 
-        except Exception:
+        except Exception as exc:
             db.rollback()
 
             document = db.get(Document, parsed_document_id)
@@ -91,9 +111,12 @@ async def process_document(document_id: str) -> None:
                 )
                 db.commit()
 
-            logger.exception(
+            logger.error(
                 "Document processing failed during extraction",
-                extra={"document_id": str(parsed_document_id)},
+                extra={
+                    "document_id": str(parsed_document_id),
+                    "error_type": type(exc).__name__,
+                },
             )
 
             raise
@@ -120,7 +143,7 @@ async def process_document(document_id: str) -> None:
 
             db.commit()
 
-        except Exception:
+        except Exception as exc:
             db.rollback()
 
             document = db.get(Document, parsed_document_id)
@@ -132,9 +155,12 @@ async def process_document(document_id: str) -> None:
                 )
                 db.commit()
 
-            logger.exception(
+            logger.error(
                 "Document processing failed during chunk embedding or persistence",
-                extra={"document_id": str(parsed_document_id)},
+                extra={
+                    "document_id": str(parsed_document_id),
+                    "error_type": type(exc).__name__,
+                },
             )
 
             raise

@@ -3,10 +3,13 @@ import logging
 
 import procrastinate
 import pytest
-from procrastinate import testing
+from procrastinate import RetryStrategy, testing
+from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
 
 from app.jobs.config import create_jobs_app, job_app, postgres_conninfo
 from app.jobs.enqueue import enqueue_demo_job
+from app.jobs.tasks import process_document
+from app.providers.embeddings.base import EmbeddingProviderError
 
 
 def test_postgres_conninfo_removes_sqlalchemy_driver_suffix():
@@ -86,3 +89,90 @@ def test_worker_entry_point_imports_and_surfaces_startup_errors(monkeypatch):
 
     with pytest.raises(RuntimeError, match="worker startup failed"):
         worker.main()
+
+
+def test_document_retry_policy_includes_only_known_transient_errors():
+    retry = process_document.retry_strategy
+
+    assert retry.max_attempts == 3
+    assert retry.exponential_wait == 2
+    assert retry.retry_exceptions == (
+        EmbeddingProviderError,
+        OperationalError,
+        InterfaceError,
+    )
+    assert IntegrityError not in retry.retry_exceptions
+
+
+def test_procrastinate_retries_temporary_embedding_failure():
+    connector = testing.InMemoryConnector()
+    app = procrastinate.App(connector=connector)
+    attempts = []
+
+    @app.task(
+        retry=RetryStrategy(
+            max_attempts=3,
+            exponential_wait=2,
+            retry_exceptions=(EmbeddingProviderError,),
+        )
+    )
+    async def temporary_embedding_job():
+        attempts.append(len(attempts) + 1)
+
+        if len(attempts) == 1:
+            raise EmbeddingProviderError("Temporary provider failure")
+
+    async def run_test():
+        async with app.open_async():
+            job_id = await temporary_embedding_job.defer_async()
+
+        # First worker execution fails and schedules a retry.
+        await app.run_worker_async(wait=False, install_signal_handlers=False)
+
+        job = connector.jobs[job_id]
+        assert job["status"] == "todo"
+        assert job["attempts"] == 1
+        assert len(attempts) == 1
+
+        # Make the scheduled retry eligible immediately.
+        from datetime import UTC, datetime
+
+        job["scheduled_at"] = datetime.now(UTC)
+
+        # Second worker execution picks up the retry.
+        await app.run_worker_async(wait=False, install_signal_handlers=False)
+
+        assert connector.jobs[job_id]["status"] == "succeeded"
+        assert connector.jobs[job_id]["attempts"] == 2
+        assert len(attempts) == 2
+
+    asyncio.run(run_test())
+
+
+def test_procrastinate_does_not_retry_permanent_failure():
+    connector = testing.InMemoryConnector()
+    app = procrastinate.App(connector=connector)
+    attempts = []
+
+    @app.task(
+        retry=RetryStrategy(
+            max_attempts=3,
+            exponential_wait=2,
+            retry_exceptions=(EmbeddingProviderError,),
+        )
+    )
+    async def permanent_failure_job():
+        attempts.append(1)
+        raise ValueError("Unsupported document format")
+
+    async def run_test():
+        async with app.open_async():
+            job_id = await permanent_failure_job.defer_async()
+
+        await app.run_worker_async(wait=False, install_signal_handlers=False)
+
+        assert connector.jobs[job_id]["status"] == "failed"
+        assert connector.jobs[job_id]["attempts"] == 1
+        assert len(attempts) == 1
+
+    asyncio.run(run_test())

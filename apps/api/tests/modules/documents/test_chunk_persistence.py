@@ -142,3 +142,44 @@ def test_persist_embedded_document_chunks_rejects_mismatched_results():
 
     db.execute.assert_not_called()
     db.add_all.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "embedding",
+    [
+        [],
+        [0.0] * EMBEDDING_DIMENSIONS,
+        [float("nan")] * EMBEDDING_DIMENSIONS,
+        [float("inf")] * EMBEDDING_DIMENSIONS,
+        [True] * EMBEDDING_DIMENSIONS,
+        [0.1] * (EMBEDDING_DIMENSIONS - 1),
+    ],
+)
+def test_persist_embedded_document_chunks_rejects_invalid_vectors(embedding):
+    db = MagicMock()
+
+    with pytest.raises(ValueError, match="valid embedding"):
+        persist_embedded_document_chunks(
+            db=db,
+            document_id=uuid4(),
+            chunks=["valid content"],
+            embeddings=[embedding],
+        )
+
+    db.execute.assert_not_called()
+    db.add_all.assert_not_called()
+
+
+def test_persist_embedded_document_chunks_rejects_empty_results():
+    db = MagicMock()
+
+    with pytest.raises(ValueError, match="At least one chunk"):
+        persist_embedded_document_chunks(
+            db=db,
+            document_id=uuid4(),
+            chunks=[],
+            embeddings=[],
+        )
+
+    db.execute.assert_not_called()
+    db.add_all.assert_not_called()

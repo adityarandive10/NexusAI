@@ -283,6 +283,57 @@ avoid opening a pool for each enqueue.
 - Do not log database URLs or credentials. Queue and worker configuration is
   derived from `DATABASE_URL` without logging it.
 
+## Day 13 document ingestion reliability
+
+The document worker processes a queued document in this order:
+
+1. Lock and load the document row. Duplicate tasks skip documents already being
+   processed; completed documents with chunks that all have embeddings are
+   skipped.
+2. Download the stored file, extract PDF, DOCX, or UTF-8 TXT text, normalize
+   line endings and whitespace, and reject documents with no readable text.
+3. Split text into character-based chunks (1000 characters by default) with
+   150 characters of overlap. Natural paragraph, line, sentence, and word
+   boundaries are preferred when available.
+4. Generate embeddings and validate each vector's count, configured dimension,
+   numeric finiteness, and non-zero content.
+5. Delete old chunks and flush replacement chunks and vectors in the same
+   database transaction that marks the document completed. A failed operation
+   rolls back the replacement; the unique `(document_id, chunk_index)`
+   constraint remains the final database-level duplicate guard.
+
+The document task allows three total attempts with a 2-second exponential
+backoff base. Embedding provider failures and SQLAlchemy operational/interface
+connection errors are retried. Unsupported formats, encrypted or unreadable
+documents, invalid embedding configuration, and database integrity errors are
+not retried. Failures are stored as short generic messages and logs include
+only the document identifier and exception type, not exception text, document
+contents, or credentials.
+
+When a completed document has a chunk without an embedding, or has no chunks,
+the worker processes it again so incomplete vector data can be recovered.
+Chunk replacement and the final completed status are atomic. The current local
+storage interface does not classify storage exceptions as transient, so
+storage failures are not automatically retried; add typed transient storage
+errors when a storage backend can reliably distinguish temporary outages from
+missing files and permanent access/configuration errors. A worker killed after
+the initial `processing` status commit can leave a document in that state;
+automated stale-processing leases/recovery are not yet implemented.
+
+Scanned PDFs are not OCR'd. They fail as having no readable text unless their
+PDF text layer contains extractable content.
+
+Run the PostgreSQL ingestion integration check only against a configured,
+migrated development/test database:
+
+```powershell
+$env:NEXUSAI_RUN_POSTGRES_INTEGRATION = "1"
+uv run python -m pytest tests/integration/test_document_ingestion_postgres.py -v
+```
+
+The test uses a transaction that is rolled back; it does not reset a database
+or remove persistent data. Unit tests do not emulate pgvector behavior.
+
 ## Tests
 
 The regular unit tests use Procrastinate's in-memory connector. They test URL

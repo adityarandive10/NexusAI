@@ -126,3 +126,46 @@ def test_chunk_text_handles_large_overlap_safely():
     assert len(chunks) > 1
     assert all(len(chunk) <= 100 for chunk in chunks)
     assert all(chunk for chunk in chunks)
+
+
+def test_chunk_text_handles_single_character_and_unicode_input():
+    assert chunk_text("x") == ["x"]
+
+    text = "你好世界🙂 café Ελληνικά 日本語"
+    chunks = chunk_text(text, chunk_size=8, overlap=2)
+
+    assert all(chunk for chunk in chunks)
+    assert all(len(chunk) <= 8 for chunk in chunks)
+    reconstructed = chunks[0] + "".join(chunk[2:] for chunk in chunks[1:])
+    assert reconstructed == text
+
+
+def test_chunk_text_preserves_unbroken_source_and_makes_forward_progress():
+    text = "é🙂" * 150
+    overlap = 4
+    chunks = chunk_text(text, chunk_size=20, overlap=overlap)
+
+    reconstructed = chunks[0] + "".join(chunk[overlap:] for chunk in chunks[1:])
+
+    assert reconstructed == text
+    assert len(chunks) == 19
+    assert all(len(chunk) <= 20 for chunk in chunks)
+
+
+def test_chunk_text_handles_a_very_long_paragraph():
+    text = "word " * 1200
+    chunks = chunk_text(text, chunk_size=120, overlap=20)
+
+    assert len(chunks) > 10
+    assert all(len(chunk) <= 120 for chunk in chunks)
+    assert all("word" in chunk for chunk in chunks)
+
+
+def test_chunk_text_handles_multiple_blank_lines_without_losing_words():
+    text = "first section\n\n\n\nsecond section\n\n\nthird section"
+    chunks = chunk_text(text, chunk_size=20, overlap=4)
+
+    chunk_text_combined = " ".join(chunks)
+    assert "first" in chunk_text_combined
+    assert "second" in chunk_text_combined
+    assert "third" in chunk_text_combined
